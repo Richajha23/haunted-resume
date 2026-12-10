@@ -22,6 +22,10 @@ class AudioEngine {
   heartVol = 0
   private breathGain!: GainNode
   private breathOsc: AudioBufferSourceNode | null = null
+  /** big-room echo for screams and wails */
+  verb!: ConvolverNode
+  /** real recorded screams, loaded from /public/audio if the files exist */
+  screamClips: AudioBuffer[] = []
 
   start() {
     if (this.started) {
@@ -49,6 +53,20 @@ class AudioEngine {
     const d = this.noiseBuf.getChannelData(0)
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1
 
+    // generated impulse response: about 3 s of decaying noise, like a large stone hall
+    const irLen = Math.floor(ctx.sampleRate * 3)
+    const ir = ctx.createBuffer(2, irLen, ctx.sampleRate)
+    for (let c = 0; c < 2; c++) {
+      const ch = ir.getChannelData(c)
+      for (let i = 0; i < irLen; i++) ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / irLen, 2.6)
+    }
+    this.verb = ctx.createConvolver()
+    this.verb.buffer = ir
+    const wet = ctx.createGain()
+    wet.gain.value = 0.55
+    this.verb.connect(wet).connect(this.master)
+
+    this.loadScreams()
     this.buildWind()
     this.buildDrone()
     this.buildBuzz()
@@ -402,6 +420,223 @@ class AudioEngine {
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.15)
     n.connect(hp).connect(g).connect(this.out(at))
     n.start(t, 0, 0.2)
+  }
+
+  /** Loads real scream recordings if they are in public/audio (scream.mp3, scream2.mp3, scream3.mp3).
+   *  Missing files are skipped; the synthesised scream is used when none load. */
+  private loadScreams() {
+    const ctx = this.ctx!
+    for (const name of ['scream.mp3', 'scream2.mp3', 'scream3.mp3', 'scream.wav', 'scream.ogg']) {
+      fetch('/audio/' + name)
+        .then((r) => (r.ok && !(r.headers.get('content-type') || '').includes('text/html') ? r.arrayBuffer() : Promise.reject()))
+        .then((b) => ctx.decodeAudioData(b))
+        .then((buf) => this.screamClips.push(buf))
+        .catch(() => {})
+    }
+  }
+
+  private playClip(buf: AudioBuffer, at: Vec | undefined, vol: number, far: boolean) {
+    const ctx = this.ctx!
+    const src = ctx.createBufferSource()
+    src.buffer = buf
+    src.playbackRate.value = 0.96 + Math.random() * 0.08
+    const g = ctx.createGain()
+    g.gain.value = vol * 1.4
+    src.connect(g)
+    let tail: AudioNode = g
+    if (far) {
+      const lp = ctx.createBiquadFilter()
+      lp.type = 'lowpass'
+      lp.frequency.value = 1300
+      g.connect(lp)
+      tail = lp
+      const dry = ctx.createGain()
+      dry.gain.value = 0.3
+      tail.connect(dry).connect(this.out(at))
+      tail.connect(this.verb)
+    } else {
+      tail.connect(this.out(at))
+      const send = ctx.createGain()
+      send.gain.value = 0.35
+      tail.connect(send).connect(this.verb)
+    }
+    src.start()
+  }
+
+  /** a girl's scream, synthesised: a rough, rising voice through "aah" formants, with breath and echo.
+   *  far = heard from another room (muffled, quieter, more echo). */
+  scream(at?: Vec, vol = 0.8, far = false) {
+    if (!this.ctx) return
+    if (this.screamClips.length) {
+      return this.playClip(this.screamClips[Math.floor(Math.random() * this.screamClips.length)], at, vol, far)
+    }
+    const ctx = this.ctx
+    const t = ctx.currentTime + 0.01
+    const dur = far ? 1.9 : 1.5 + Math.random() * 0.4
+    const base = 820 + Math.random() * 160
+    const bus = ctx.createGain()
+    bus.gain.setValueAtTime(0, t)
+    bus.gain.linearRampToValueAtTime(vol, t + 0.07)
+    bus.gain.setValueAtTime(vol, t + dur * 0.55)
+    bus.gain.linearRampToValueAtTime(vol * 0.75, t + dur * 0.8)
+    bus.gain.exponentialRampToValueAtTime(0.001, t + dur)
+    // roughness: soft clipping makes the voice strained
+    const shaper = ctx.createWaveShaper()
+    const curve = new Float32Array(1024)
+    for (let i = 0; i < 1024; i++) { const x = i / 512 - 1; curve[i] = Math.tanh(x * 3.2) }
+    shaper.curve = curve
+    // "aah" formants
+    const formants: [number, number, number][] = [[950, 6, 1], [1500, 8, 0.7], [2900, 10, 0.45], [3800, 12, 0.25]]
+    const voiceIn = ctx.createGain()
+    voiceIn.gain.value = 0.5
+    voiceIn.connect(shaper)
+    const mix = ctx.createGain()
+    for (const [f, q, g] of formants) {
+      const bp = ctx.createBiquadFilter()
+      bp.type = 'bandpass'
+      bp.frequency.value = f
+      bp.Q.value = q
+      const gg = ctx.createGain()
+      gg.gain.value = g * 3
+      shaper.connect(bp).connect(gg).connect(mix)
+    }
+    // two slightly detuned vocal folds with a shaky, panicked vibrato
+    for (const det of [1, 1.012]) {
+      const o = ctx.createOscillator()
+      o.type = 'sawtooth'
+      const f = o.frequency
+      f.setValueAtTime(base * 0.72 * det, t)
+      f.exponentialRampToValueAtTime(base * 1.35 * det, t + 0.18)
+      f.linearRampToValueAtTime(base * 1.5 * det, t + dur * 0.6)
+      f.exponentialRampToValueAtTime(base * 0.9 * det, t + dur)
+      const vib = ctx.createOscillator()
+      vib.frequency.setValueAtTime(5.5, t)
+      vib.frequency.linearRampToValueAtTime(8.5, t + dur)
+      const vg = ctx.createGain()
+      vg.gain.setValueAtTime(base * 0.01, t)
+      vg.gain.linearRampToValueAtTime(base * 0.05, t + dur)
+      vib.connect(vg).connect(f)
+      // random jitter, like a cracking voice
+      const jit = this.noise(false)
+      const jlp = ctx.createBiquadFilter()
+      jlp.type = 'lowpass'
+      jlp.frequency.value = 30
+      const jg = ctx.createGain()
+      jg.gain.value = base * 0.12
+      jit.connect(jlp).connect(jg).connect(f)
+      o.connect(voiceIn)
+      o.start(t); vib.start(t); jit.start(t, Math.random(), dur + 0.1)
+      o.stop(t + dur + 0.05); vib.stop(t + dur + 0.05)
+    }
+    // breath through the scream
+    const br = this.noise(false)
+    const bhp = ctx.createBiquadFilter()
+    bhp.type = 'bandpass'
+    bhp.frequency.value = 3200
+    bhp.Q.value = 0.8
+    const bg = ctx.createGain()
+    bg.gain.value = 0.35
+    br.connect(bhp).connect(bg).connect(mix)
+    br.start(t, Math.random(), dur + 0.1)
+    mix.connect(bus)
+    let tail: AudioNode = bus
+    if (far) {
+      // through walls: muffled and mostly echo
+      const lp = ctx.createBiquadFilter()
+      lp.type = 'lowpass'
+      lp.frequency.value = 1300
+      bus.connect(lp)
+      tail = lp
+      const dry = ctx.createGain()
+      dry.gain.value = 0.25
+      tail.connect(dry).connect(this.out(at))
+      tail.connect(this.verb)
+    } else {
+      tail.connect(this.out(at))
+      const send = ctx.createGain()
+      send.gain.value = 0.5
+      tail.connect(send).connect(this.verb)
+    }
+  }
+
+  /** the ghost's low, breathy wail ("oooh"), drifting in pitch */
+  wail(at?: Vec, vol = 0.5) {
+    if (!this.ctx) return
+    const ctx = this.ctx
+    const t = ctx.currentTime
+    const dur = 3 + Math.random() * 1.5
+    const f0 = 330 + Math.random() * 60
+    const mix = ctx.createGain()
+    mix.gain.setValueAtTime(0, t)
+    mix.gain.linearRampToValueAtTime(vol, t + 0.9)
+    mix.gain.linearRampToValueAtTime(vol * 0.6, t + dur * 0.7)
+    mix.gain.linearRampToValueAtTime(0, t + dur)
+    for (const det of [1, 1.006, 0.497]) {
+      const o = ctx.createOscillator()
+      o.type = 'triangle'
+      o.frequency.setValueAtTime(f0 * det, t)
+      o.frequency.linearRampToValueAtTime(f0 * 1.25 * det, t + dur * 0.4)
+      o.frequency.linearRampToValueAtTime(f0 * 0.78 * det, t + dur)
+      const vib = ctx.createOscillator()
+      vib.frequency.value = 4.2
+      const vg = ctx.createGain()
+      vg.gain.value = f0 * 0.018
+      vib.connect(vg).connect(o.frequency)
+      const g = ctx.createGain()
+      g.gain.value = det < 1 ? 0.25 : 0.4
+      o.connect(g).connect(mix)
+      o.start(t); vib.start(t); o.stop(t + dur + 0.1); vib.stop(t + dur + 0.1)
+    }
+    const br = this.noise(false)
+    const bp = ctx.createBiquadFilter()
+    bp.type = 'bandpass'
+    bp.frequency.value = 700
+    bp.Q.value = 2
+    const bg = ctx.createGain()
+    bg.gain.value = 0.5
+    br.connect(bp).connect(bg).connect(mix)
+    br.start(t, Math.random(), dur + 0.1)
+    const lp = ctx.createBiquadFilter()
+    lp.type = 'lowpass'
+    lp.frequency.value = 1400
+    mix.connect(lp)
+    lp.connect(this.out(at))
+    lp.connect(this.verb)
+  }
+
+  /** harsh string screech for jump scares */
+  screech(vol = 0.7) {
+    if (!this.ctx) return
+    const ctx = this.ctx
+    const t = ctx.currentTime
+    for (const f of [1760, 1865, 2093, 2217]) {
+      const o = ctx.createOscillator()
+      o.type = 'sawtooth'
+      o.frequency.setValueAtTime(f, t)
+      o.frequency.linearRampToValueAtTime(f * 1.03, t + 0.9)
+      const lfo = ctx.createOscillator()
+      lfo.frequency.value = 11 + Math.random() * 4
+      const lg = ctx.createGain()
+      lg.gain.value = f * 0.012
+      lfo.connect(lg).connect(o.frequency)
+      const g = ctx.createGain()
+      g.gain.setValueAtTime(0, t)
+      g.gain.linearRampToValueAtTime(vol * 0.09, t + 0.015)
+      g.gain.exponentialRampToValueAtTime(0.001, t + 1.1)
+      o.connect(g).connect(this.sfx)
+      g.connect(this.verb)
+      o.start(t); lfo.start(t); o.stop(t + 1.2); lfo.stop(t + 1.2)
+    }
+    // low hit underneath
+    const o = ctx.createOscillator()
+    o.type = 'sine'
+    o.frequency.setValueAtTime(90, t)
+    o.frequency.exponentialRampToValueAtTime(35, t + 0.8)
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(vol * 0.9, t)
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.9)
+    o.connect(g).connect(this.sfx)
+    o.start(t); o.stop(t + 1)
   }
 
   chime() {

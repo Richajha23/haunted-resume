@@ -269,7 +269,7 @@ export function Ghost() {
   const ai = useRef({
     state: 'hidden' as GState,
     t: 0,
-    next: 14,
+    next: 6,
     duration: 0,
     lookedAt: 0,
     stepAcc: 0,
@@ -329,11 +329,17 @@ export function Ghost() {
     const options: [string, number][] = []
     const ok = (name: string) => (a.eventCd[name] ?? 0) <= 0
     const inCorridor = room === 0
-    if (ok('watch')) options.push(['watch', 3])
-    if (ok('stalk') && intensity !== 'low' && inCorridor) options.push(['stalk', 2])
-    if (ok('appear') && intensity !== 'low') options.push(['appear', 2])
-    if (ok('behind') && intensity !== 'low' && set.jumpScares && g.discovered.length >= 2) options.push(['behind', intensity === 'extreme' ? 1.5 : 0.7])
+    // the first scare is always her, standing at the end of the hallway
+    if (!(a as any).firstSeen && inCorridor && ok('watch')) {
+      ;(a as any).firstSeen = true
+      return run('watch')
+    }
+    if (ok('watch')) options.push(['watch', 6])
+    if (ok('stalk') && intensity !== 'low' && inCorridor) options.push(['stalk', 4])
+    if (ok('appear') && intensity !== 'low') options.push(['appear', 4])
+    if (ok('behind') && intensity !== 'low' && set.jumpScares && g.discovered.length >= 2) options.push(['behind', intensity === 'extreme' ? 2.5 : 1.4])
     if (ok('chase') && set.chases && intensity !== 'low' && inCorridor && g.discovered.length >= 1 && a.chaseCooldown <= 0 && p.z < -3 && p.z > -36) options.push(['chase', intensity === 'extreme' ? 3 : 1.6])
+    if (ok('distantScream') && intensity !== 'low') options.push(['distantScream', 1.2])
     for (const e of ['shadowCross', 'chandelier', 'portrait', 'footsteps', 'chair', 'window', 'flicker', 'underDoor', 'whisper', 'lightning']) {
       if (ok(e)) options.push([e, 1.4])
     }
@@ -373,8 +379,9 @@ export function Ghost() {
           gh.pos.set(d.center[0] > 0 ? 0.9 : d.center[0] < 0 ? -0.9 : 0, 0, d.center[1] + (d.id === 'd8' ? 1.2 : 0))
         }
         audio.whisper(at(gh.pos.x, gh.pos.z, 1.6), 0.35)
-        setState('watching', 3.5 + Math.random() * 2)
-        cd('watch', 40)
+        setState('watching', 6 + Math.random() * 3)
+        if (Math.random() < 0.6) audio.wail(at(gh.pos.x, gh.pos.z, 1.6), 0.45)
+        cd('watch', 22)
         break
       }
       case 'stalk': {
@@ -403,7 +410,8 @@ export function Ghost() {
         setState('appearing', 4.5)
         if (g.settings.jumpScares && g.settings.intensity === 'extreme') audio.sting(0.5)
         else audio.whisper(at(gh.pos.x, gh.pos.z, 1.6), 0.5)
-        cd('appear', 50)
+        audio.wail(at(gh.pos.x, gh.pos.z, 1.6), 0.5)
+        cd('appear', 35)
         break
       }
       case 'behind': {
@@ -415,8 +423,9 @@ export function Ghost() {
         fx.current.emerge = null
         setState('appearing', 1.4)
         rt.lightsFlicker = 0.8
-        if (g.settings.jumpScares) audio.sting(0.55)
+        if (g.settings.jumpScares) audio.screech(0.6)
         audio.whisper(at(x, z, 1.6), 0.6)
+        setTimeout(() => audio.scream(undefined, 0.6), 650)
         react('lookback', 700)
         setTimeout(() => react('fear', 900), 700)
         cd('behind', 120)
@@ -426,6 +435,8 @@ export function Ghost() {
         setState('chasing', 16)
         rt.lightsFlicker = 1
         audio.sting(0.35)
+        audio.wail(at(gh.pos.x, gh.pos.z, 1.6), 0.7)
+        setTimeout(() => audio.scream(undefined, 0.55), 300)
         a.chaseCooldown = g.settings.intensity === 'extreme' ? 45 : 80
         cd('chase', a.chaseCooldown)
         g.notify('RUN', 'Hold SHIFT and get inside any room.')
@@ -498,6 +509,15 @@ export function Ghost() {
         cd('underDoor', 50)
         break
       }
+      case 'distantScream': {
+        // a girl screaming somewhere else in the house
+        const ang = Math.random() * Math.PI * 2
+        audio.scream(at(p.x + Math.cos(ang) * 14, p.z + Math.sin(ang) * 14, 1.6), 0.6, true)
+        rt.lightsFlicker = 0.5
+        setTimeout(() => react('listen', 2600), 900)
+        cd('distantScream', 70)
+        break
+      }
       case 'whisper': {
         const ang = Math.random() * Math.PI * 2
         audio.whisper(at(p.x + Math.cos(ang) * 3, p.z + Math.sin(ang) * 3, 1.6), 0.45)
@@ -545,6 +565,7 @@ export function Ghost() {
       // she is standing silently in the room
       react('fear', 900)
       if (set.jumpScares) audio.sting(0.35)
+      audio.wail({ x: rt.ghost.pos.x, y: 1.6, z: rt.ghost.pos.z }, 0.55)
     }
     if (t > 1.9 && once(2)) {
       // the lights die and she is gone
@@ -560,7 +581,8 @@ export function Ghost() {
       rt.ghost.pos.set(THREE.MathUtils.clamp(p.x + back.x, -1.5, 1.5), 0, p.z + back.z)
       encOpacity.current = 1
       rt.lightsFlicker = 0.8
-      if (set.jumpScares) audio.sting(0.6)
+      if (set.jumpScares) audio.screech(0.7)
+      setTimeout(() => audio.scream(undefined, 0.75), 550)
       react('lookback', 600)
       setTimeout(() => react('fear', 700), 600)
     }
@@ -580,7 +602,8 @@ export function Ghost() {
     rt.action = 'fear'
     rt.frozen = true
     rt.shake = 1
-    if (g.settings.jumpScares) audio.sting(0.9)
+    if (g.settings.jumpScares) audio.screech(0.9)
+    audio.scream(undefined, 0.85)
     g.setScare(g.settings.jumpScares ? 'jump' : 'soft')
     setTimeout(() => {
       rt.teleport = { ...rt.checkpoint }
@@ -636,7 +659,7 @@ export function Ghost() {
           const pace = set.intensity === 'extreme' ? 1.7 : set.intensity === 'low' ? 0.55 : 1
           a.next -= dt * pace
           if (a.next <= 0) {
-            a.next = 16 + Math.random() * 18
+            a.next = 9 + Math.random() * 9
             pickEvent()
           }
         }
@@ -646,7 +669,7 @@ export function Ghost() {
         targetOpacity = 1
         gh.yaw = Math.atan2(toP.x, toP.z)
         if (canSee(gh.pos.x, gh.pos.z, 0.9)) a.lookedAt += dt
-        if (a.t > a.duration || dist < 3.2 || a.lookedAt > 2.4) setState('disappearing')
+        if (a.t > a.duration || dist < 3.2 || a.lookedAt > 4.5) setState('disappearing')
         break
       }
       case 'stalking': {
