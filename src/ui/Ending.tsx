@@ -1,0 +1,44 @@
+import { useEffect, useState } from 'react'
+import { useGame } from '../state/store'
+import { profile } from '../data/resume'
+import { ContactLinks, ContactForm } from './Content'
+import { audio } from '../game/audio'
+
+export function Ending({ onReturn, onPro }: { onReturn: () => void; onPro: () => void }) {
+  const discovered = useGame((s) => s.discovered)
+  const [stage, setStage] = useState(0)
+  const [form, setForm] = useState(false)
+  useEffect(() => {
+    audio.heartbeat(0, 0)
+    audio.setAmbience(0.25)
+    const a = setTimeout(() => setStage(1), 900)
+    const b = setTimeout(() => setStage(2), 2600)
+    const c = setTimeout(() => audio.chime(), 2600)
+    return () => [a, b, c].forEach(clearTimeout)
+  }, [])
+  return (
+    <div className="ending">
+      <div className="moon" />
+      <div className={'end-inner s' + stage}>
+        <h1 className="end-title">YOU SURVIVED MY WORLD.</h1>
+        <h2 className="end-name">{profile.name.toUpperCase()}</h2>
+        <p className="end-role">{profile.shortTitle}</p>
+        <p className="end-quote">“Now let’s build something extraordinary together.”</p>
+        <p className="small">Memories recovered: {discovered.length} / 8</p>
+        <ContactLinks />
+        <div className="btn-row center">
+          <button className="btn" onClick={() => setForm((v) => !v)}>
+            Contact Me
+          </button>
+          <button className="btn" onClick={onReturn}>
+            Return to Mansion
+          </button>
+          <button className="btn" onClick={onPro}>
+            Professional Mode
+          </button>
+        </div>
+        {form && <ContactForm />}
+      </div>
+    </div>
+  )
+}
