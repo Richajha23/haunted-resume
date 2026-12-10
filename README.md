@@ -63,25 +63,42 @@ public/audio/, public/textures/ ← optional recorded sounds / PBR textures
 | Feature | Status |
 |---|---|
 | 3D mansion, collisions, hinged doors, 8 rooms, flashlight, ghost AI, chases, events, map, HUD, settings, Professional Mode, resume download/print, mobile controls, saved progress | Working |
-| Intro avatar | Richa's **real photo**, background removed on this Mac, styled and animated in the intro |
-| Playable 3D character | **Procedural placeholder** built to match her photo: long dark centre-parted hair, cream cable-knit V-neck with navy borders, blue wide-leg jeans, white sneakers, flashlight. It walks, runs, idles, breathes, blinks, opens doors, flinches and looks back. **It is not a scan of her face.** |
-| Ghost | Procedural model (pale, long black hair over the face, old white dress) |
+| Intro avatar | Richa's **real photo** (charcoal suit), background removed, placed in front of the haunted mansion |
+| Playable 3D character | **Procedural placeholder**, not a realistic model and not a scan of her face. Styled like the survival-horror reference: white sleeveless tank crop top, dark cargo trousers, leather belt and crossbody strap with buckles, small backpack, brown boots, dark hair pulled back into a long ponytail with loose strands, flashlight. Animated: walk, run, idle breathing, ponytail sway, blinking, flashlight arm, door opening, looking over the shoulder, fear/surprise, panicked running with glances back, looking around when she hears footsteps or whispers. |
+| Ghost | **Procedural placeholder**, solid (not see-through): pale grey skin, long straight messy black hair over the face, dark hollow eyes, long dirty white gown with sleeves, folds and blood flecks, bony hands. Holds still, then moves suddenly; stiff lurching gait. Behaviours: watches from the end of the corridor, stands in doorways, slowly emerges out of dark rooms, stalks in bursts and vanishes when you turn around, appears right behind you, chases briefly, appears in the mirror, vanishes into smoke. |
+| Door encounter | Working: once per visit, a sound comes from behind an unexplored room's door; when you open it she is standing inside, the lights die, she vanishes, Richa looks around, she appears behind her, Richa runs and she follows briefly. Never blocks content; skipped on Low horror. |
 | Sound | Synthesised at runtime (heartbeat, wind, footsteps, creaks, thunder, whispers, buzzing, breathing). No audio files, no licences needed |
 | Textures | Painted procedurally at load time |
 | Contact form | No backend: opens the visitor's mail app with the message filled in |
 
-## Replacing the character with a personalised 3D avatar
+## Replacing the placeholders with realistic 3D characters
 
-1. Create a rigged, realistic avatar from Richa's photo. Options: **Avaturn** (photo → realistic avatar, exports GLB), **Ready Player Me**, or a custom model in **Blender** / **Character Creator**.
-2. Make sure it has animation clips whose names contain **Idle**, **Walk** and **Run** (Mixamo animations work: upload the model, download each animation, combine them in Blender, export as GLB).
-3. Save it as `public/models/richa.glb`.
-4. Reload. The game detects the file and uses it instead of the placeholder. It is scaled to 1.62 m automatically, and the flashlight attaches to the bone named like `RightHand`.
+The game loads realistic, rigged GLB/glTF models automatically when these files exist, and falls back to the placeholders if a file is missing or fails to load.
 
-If the GLB fails to load, the game falls back to the procedural character, so nothing breaks.
+| File | Character | Animation clips (name must *contain* the word) |
+|---|---|---|
+| `public/models/richa.glb` | Richa (playable) | Required: `Idle`, `Walk`, `Run`. Optional: `OpenDoor`, `Fear`, `LookBack`, `LookAround`, `StandUp`, `PickUp` |
+| `public/models/ghost.glb` | The ghost | Required: `Idle`, `Walk`. Optional: `Run` (used for chases) |
+
+### Richa (her face + the tank-top survival outfit)
+
+1. **Face from her photo:** create an avatar from her front-facing photo in **Avaturn** (avaturn.me, photo → realistic avatar, GLB export) or **Character Creator 4 + Headshot** (higher quality, paid). MetaHuman (Unreal) looks best but needs Blender/MetaHuman export work to reach glTF.
+2. **Outfit:** in the creator, choose a fitted white sleeveless tank top, dark cargo trousers, boots; hair tied back. Add a leather strap/belt in Blender if the creator has none.
+3. **Animations:** upload the model to **Mixamo** (mixamo.com), download *Breathing Idle*, *Walking*, *Running*, *Opening Door*, *Terrified*, *Looking Behind*, *Looking Around*, *Standing Up* (FBX, "Without Skin" for all but one). In **Blender**: import them, rename each action to the names in the table, then *File → Export → glTF 2.0 (.glb)* with "Animations" on.
+4. Save as `public/models/richa.glb`. The model is scaled to 1.62 m and the flashlight attaches to the bone named like `RightHand`.
+
+### The ghost (pale woman in a dirty white gown)
+
+1. Use a model you have the rights to: make one in Character Creator / Daz / Blender, or buy/download one whose licence allows use on a website (check the licence on Sketchfab, CGTrader, etc.).
+2. Look: pale grey skin, long straight black hair over the face, dark eyes, long dirty white gown with stains. Cloth/hair physics should be baked into the animation clips (glTF cannot run live cloth simulation).
+3. Animations from Mixamo work here too: *Zombie Idle* / *Standing* → `Idle`, a slow *Zombie Walk* → `Walk`, *Zombie Run* → `Run`.
+4. Save as `public/models/ghost.glb`. It is scaled to 1.68 m. Her materials are faded in and out by the game, so keep them as standard PBR materials.
+
+Keep each file under ~10–15 MB (compress textures to 1–2k, or run `npx gltf-transform optimize in.glb out.glb`) so the site still loads quickly.
 
 ## Replacing the intro portrait
 
-`profile.introPortrait` in `src/data/resume.ts` points at `public/avatar/richa-cutout.png` (her real photo). To use an AI-styled portrait instead (same face and outfit, holding a flashlight), save it as a transparent PNG in `public/avatar/` and change that path.
+`profile.introPortrait` in `src/data/resume.ts` points at `public/avatar/richa-suit.png` (her real photo). To use an AI-styled portrait instead (same face and outfit, holding a flashlight), save it as a transparent PNG in `public/avatar/` and change that path.
 
 ## Privacy
 

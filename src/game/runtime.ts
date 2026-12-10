@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 
 // Per-frame mutable game data. Kept outside React state so 60fps updates never re-render.
-export type AvatarAction = 'none' | 'door' | 'fear' | 'lookback' | 'wake' | 'pickup'
+export type AvatarAction = 'none' | 'door' | 'fear' | 'lookback' | 'wake' | 'pickup' | 'listen'
 
 export const rt = {
   player: new THREE.Vector3(0, 0, 0.5),

@@ -38,6 +38,7 @@ export function interact(t: Target = focus) {
     }
     const open = !g.doors[d.id]
     g.setDoor(d.id, open)
+    if (open) bus.emit('door-opened', d.id)
     rt.action = 'door'
     setTimeout(() => rt.action === 'door' && (rt.action = 'none'), 900)
     audio.creak({ x: d.center[0], y: 1.2, z: d.center[1] }, 0.7, open ? 1.6 : 1.0)

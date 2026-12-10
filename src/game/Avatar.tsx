@@ -178,6 +178,17 @@ export function ProceduralAvatar() {
       lArm = 0.6 * (1 - k)
       rArm = 0.6 * (1 - k)
       if (at > 2.6) headYaw = Math.sin(at * 1.4) * 0.7
+    } else if (a === 'listen') {
+      // heard something: freezes, crouches a little, sweeps head and flashlight left and right
+      const k = Math.min(1, at / 0.3)
+      headYaw = Math.sin(at * 2.2) * 1.05 * k
+      torsoYaw = Math.sin(at * 2.2 - 0.5) * 0.4 * k
+      headPitch = -0.05
+      hipY -= 0.05 * k
+      lean = 0.1 * k
+      lArm = 0.35 * k
+      lElb = 0.9 * k
+      if (flash) rArm = 1.05 + Math.sin(at * 2.2 - 0.3) * 0.12
     } else if (a === 'pickup') {
       const k = Math.sin(Math.min(1, at / 1.2) * Math.PI)
       lean = 0.7 * k
@@ -185,6 +196,18 @@ export function ProceduralAvatar() {
       hipY -= 0.18 * k
       lKn.current.rotation.x = -0.5 * k
       rKn.current.rotation.x = -0.5 * k
+    }
+
+    // running away from her: deeper lean, pumping arms, panicked glances over the shoulder
+    if (a === 'none' && running && rt.fear > 0.45) {
+      lean = 0.32
+      lArm *= 1.25
+      if (!flash) rArm *= 1.25
+      const glance = Math.sin(t * 1.4)
+      if (glance > 0.8) {
+        headYaw = 1.15
+        torsoYaw = 0.35
+      }
     }
 
     hips.current.position.y += (hipY - hips.current.position.y) * Math.min(1, dt * 10)
@@ -418,9 +441,13 @@ function GLBAvatar({ url }: { url: string }) {
   }, [scene])
 
   useFrame(() => {
-    const want = rt.speed > 3 ? 'Run' : rt.speed > 0.2 ? 'Walk' : 'Idle'
+    const find = (n: string) => Object.entries(actions).find(([k]) => k.toLowerCase().includes(n.toLowerCase()))?.[1]
+    // optional clips for reactions; falls back to locomotion when a clip is missing
+    const ACTION_CLIPS: Record<string, string> = { door: 'OpenDoor', fear: 'Fear', lookback: 'LookBack', listen: 'LookAround', wake: 'StandUp', pickup: 'PickUp' }
+    const clip = ACTION_CLIPS[rt.action]
+    const loco = rt.speed > 3 ? 'Run' : rt.speed > 0.2 ? 'Walk' : 'Idle'
+    const want = clip && find(clip) ? clip : loco
     if (want !== cur.current) {
-      const find = (n: string) => Object.entries(actions).find(([k]) => k.toLowerCase().includes(n.toLowerCase()))?.[1]
       const next = find(want) ?? find('Idle')
       const prev = find(cur.current)
       prev?.fadeOut(0.25)
@@ -431,7 +458,7 @@ function GLBAvatar({ url }: { url: string }) {
   return <primitive ref={ref} object={scene} rotation={[0, Math.PI, 0]} />
 }
 
-class Boundary extends Component<{ fallback: ReactNode; children: ReactNode }, { err: boolean }> {
+export class Boundary extends Component<{ fallback: ReactNode; children: ReactNode }, { err: boolean }> {
   state = { err: false }
   static getDerivedStateFromError() {
     return { err: true }
@@ -443,16 +470,16 @@ class Boundary extends Component<{ fallback: ReactNode; children: ReactNode }, {
 
 export const AVATAR_GLB = '/models/richa.glb'
 
-export function useGlbAvailable() {
+export function useGlbAvailable(url = AVATAR_GLB) {
   const [ok, setOk] = useState(false)
   useEffect(() => {
-    fetch(AVATAR_GLB, { method: 'HEAD' })
+    fetch(url, { method: 'HEAD' })
       .then((r) => {
         const type = r.headers.get('content-type') || ''
         setOk(r.ok && !type.includes('text/html'))
       })
       .catch(() => setOk(false))
-  }, [])
+  }, [url])
   return ok
 }
 

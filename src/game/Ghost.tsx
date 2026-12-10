@@ -1,11 +1,14 @@
 import * as THREE from 'three'
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { rt, bus } from './runtime'
+import { type AvatarAction, rt, bus } from './runtime'
 import { doors, roomAt, corridor } from './layout'
 import { audio } from './audio'
 import { useGame } from '../state/store'
 import { softDot } from './textures'
+import { Suspense } from 'react'
+import { useGLTF, useAnimations } from '@react-three/drei'
+import { Boundary, useGlbAvailable } from './Avatar'
 
 // ------------------------------------------------------------------------------------------
 // The antagonist. She is a separate supernatural entity — never Richa.
@@ -13,125 +16,208 @@ import { softDot } from './textures'
 // A director also fires smaller paranormal events with their own cooldowns so nothing stacks up.
 // ------------------------------------------------------------------------------------------
 
-type GState = 'hidden' | 'watching' | 'stalking' | 'appearing' | 'chasing' | 'disappearing' | 'cooldown'
+type GState = 'hidden' | 'watching' | 'stalking' | 'appearing' | 'encounter' | 'chasing' | 'disappearing' | 'cooldown'
 
 function GhostModel({ groupRef, mats }: { groupRef: React.MutableRefObject<THREE.Group>; mats: THREE.Material[] }) {
-  const [dress, skin, hair, eyes, blood, mouth, glow] = mats
+  // Procedural stand-in styled after the reference: a solid, pale woman in a long, dirty, blood-flecked
+  // white gown with long sleeves; long straight black hair hanging over her face; dark hollow eyes.
+  const [dress, skin, hair, eyes, blood, mouth] = mats
   const dressGeo = useMemo(() => {
-    // tattered burial dress: lathe profile with long ragged strips at the hem
+    // floor-length gown: narrow bodice, long skirt pooling on the floor, uneven worn hem
     const pts: THREE.Vector2[] = []
-    for (let i = 0; i <= 16; i++) {
-      const t = i / 16
-      const y = 1.5 - t * 1.55
-      const r = 0.12 + t * t * 0.34 + Math.sin(t * 11) * 0.012
+    for (let i = 0; i <= 20; i++) {
+      const t = i / 20
+      const y = 1.42 - t * 1.44
+      const r = t < 0.25 ? 0.13 + t * 0.12 : 0.16 + Math.pow((t - 0.25) / 0.75, 1.6) * 0.26
       pts.push(new THREE.Vector2(r, y))
     }
-    const g = new THREE.LatheGeometry(pts, 36)
+    const g = new THREE.LatheGeometry(pts, 40)
     const pos = g.attributes.position as THREE.BufferAttribute
     for (let i = 0; i < pos.count; i++) {
       const y = pos.getY(i)
-      if (y < 0.25) {
-        const a = Math.atan2(pos.getZ(i), pos.getX(i))
-        pos.setY(i, y + Math.abs(Math.sin(a * 9)) * 0.22 + Math.random() * 0.05)
-      }
+      const a = Math.atan2(pos.getZ(i), pos.getX(i))
+      // vertical folds in the fabric
+      const fold = Math.sin(a * 14) * 0.012 * (1 - y / 1.42)
+      pos.setX(i, pos.getX(i) * (1 + fold * 4))
+      pos.setZ(i, pos.getZ(i) * (1 + fold * 4))
+      if (y < 0.06) pos.setY(i, Math.max(0, y + Math.abs(Math.sin(a * 5)) * 0.05))
     }
     g.computeVertexNormals()
     return g
   }, [])
+  // blood flecks scattered over the front of the gown (fixed seed so they don't move)
+  const flecks = useMemo(() => {
+    let sd = 7
+    const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647)
+    return Array.from({ length: 26 }).map(() => {
+      const y = 0.15 + rnd() * 1.2
+      const t = (1.42 - y) / 1.44
+      const r = (t < 0.25 ? 0.13 + t * 0.12 : 0.16 + Math.pow((t - 0.25) / 0.75, 1.6) * 0.26) + 0.004
+      const a = Math.PI + (rnd() - 0.5) * 1.6
+      return { x: Math.sin(a) * r, y, z: Math.cos(a) * r, rot: Math.atan2(Math.sin(a), Math.cos(a)), s: 0.008 + rnd() * 0.022 }
+    })
+  }, [])
   const head = useRef<THREE.Group>(null!)
   const body = useRef<THREE.Group>(null!)
-  const arms = useRef<THREE.Group[]>([])
-  useFrame((s) => {
+  const hairFront = useRef<THREE.Group>(null!)
+  const st = useRef({ tilt: 0.25, target: 0.25, hold: 2 })
+  useFrame((s, dt) => {
     const t = s.clock.elapsedTime
-    // violent, broken-neck head snaps
-    const phase = Math.floor(t * 3.1) % 7
-    const snap = phase === 0 ? 0.75 : phase === 3 ? -0.45 : 0
-    head.current.rotation.z += ((Math.sin(t * 0.7) * 0.2 + snap) - head.current.rotation.z) * (snap ? 0.6 : 0.15)
-    head.current.rotation.x = 0.28 + Math.sin(t * 0.5) * 0.06
-    // hovers just off the floor
-    body.current.position.y = 0.06 + Math.sin(t * 1.6) * 0.04
-    // fingers twitch
-    arms.current.forEach((g, i) => g && (g.rotation.x = Math.sin(t * 9 + i * 2) * 0.04 + (Math.floor(t * 4 + i) % 9 === 0 ? -0.25 : 0)))
+    const S = st.current
+    const moving = rt.ghost.state === 'chasing' || rt.ghost.state === 'stalking' || rt.ghost.state === 'appearing'
+    // long motionless holds, then a sudden head movement
+    S.hold -= dt
+    if (S.hold <= 0) {
+      S.hold = 1.5 + Math.random() * 3.5
+      S.target = Math.random() < 0.5 ? (Math.random() - 0.5) * 1.1 : 0.3
+    }
+    const snap = Math.abs(S.target - S.tilt) > 0.3 ? 0.5 : 0.04
+    S.tilt += (S.target - S.tilt) * Math.min(1, snap * dt * 20)
+    head.current.rotation.z = S.tilt
+    head.current.rotation.x = 0.32
+    // stiff, unnatural gait: shoulders rock, body lurches; still otherwise
+    body.current.rotation.z = moving ? Math.sin(t * 5.5) * 0.06 : 0
+    body.current.rotation.x = moving ? 0.08 + Math.sin(t * 11) * 0.02 : 0.03
+    body.current.position.y = moving ? Math.abs(Math.sin(t * 5.5)) * 0.03 : 0
+    // hair and gown sway with movement
+    hairFront.current.rotation.x = (moving ? 0.12 : 0.02) + Math.sin(t * (moving ? 6 : 0.8)) * (moving ? 0.06 : 0.01)
   })
   return (
     <group ref={groupRef}>
       <group ref={body}>
-        <mesh geometry={dressGeo} material={dress} />
-        {/* blood soaked into the front of the dress */}
-        <mesh material={blood} position={[0, 1.05, -0.19]} rotation={[0.08, 0, 0]} scale={[1, 1.6, 1]}>
-          <circleGeometry args={[0.09, 12]} />
-        </mesh>
-        {[-0.05, 0.03, 0.08].map((x, i) => (
-          <mesh key={i} material={blood} position={[x, 0.78 - i * 0.05, -0.215 - i * 0.02]} rotation={[0.12, 0, 0]}>
-            <planeGeometry args={[0.025, 0.5 + i * 0.12]} />
+        <mesh geometry={dressGeo} material={dress} castShadow />
+        {flecks.map((f, i) => (
+          <mesh key={i} material={blood} position={[f.x, f.y, f.z]} rotation={[0, f.rot, 0]}>
+            <circleGeometry args={[f.s, 7]} />
           </mesh>
         ))}
-        {/* bony shoulders, arms hanging far too low, long black claws */}
-        {[-1, 1].map((sd, k) => (
-          <group key={sd} ref={(g) => g && (arms.current[k] = g)} position={[0.18 * sd, 1.45, 0]} rotation={[0, 0, 0.08 * sd]}>
-            <mesh material={dress} position={[0, -0.18, 0]}>
-              <capsuleGeometry args={[0.045, 0.3, 4, 8]} />
+        {/* dried stains running down the skirt */}
+        {[-0.07, 0.05].map((x, i) => (
+          <mesh key={'s' + i} material={blood} position={[x, 0.95 - i * 0.2, -0.165 - i * 0.03]} rotation={[0.1, 0, 0]}>
+            <planeGeometry args={[0.018, 0.34]} />
+          </mesh>
+        ))}
+        {/* long sleeves to the wrists, pale bony hands hanging stiffly */}
+        {[-1, 1].map((sd) => (
+          <group key={sd} position={[0.17 * sd, 1.36, 0]} rotation={[0.05, 0, 0.07 * sd]}>
+            <mesh material={dress} position={[0, -0.32, 0]} castShadow>
+              <capsuleGeometry args={[0.045, 0.6, 4, 10]} />
             </mesh>
-            <mesh material={skin} position={[0, -0.6, 0]}>
-              <capsuleGeometry args={[0.027, 0.5, 4, 8]} />
+            <mesh material={skin} position={[0, -0.72, -0.01]} scale={[0.7, 1.4, 0.45]}>
+              <sphereGeometry args={[0.042, 10, 8]} />
             </mesh>
-            <mesh material={skin} position={[0, -0.92, -0.01]} scale={[0.75, 1.5, 0.45]}>
-              <sphereGeometry args={[0.042, 8, 6]} />
-            </mesh>
-            {[-0.022, -0.008, 0.008, 0.022].map((fx, j) => (
-              <group key={j} position={[fx, -0.98, -0.01]} rotation={[0.25, 0, fx * 6]}>
-                <mesh material={skin} position={[0, -0.07, 0]}>
-                  <cylinderGeometry args={[0.006, 0.005, 0.15, 5]} />
-                </mesh>
-                <mesh material={hair} position={[0, -0.17, -0.01]} rotation={[0.3, 0, 0]}>
-                  <coneGeometry args={[0.006, 0.07, 5]} />
-                </mesh>
-              </group>
+            {[-0.022, -0.007, 0.008, 0.022].map((fx, j) => (
+              <mesh key={j} material={skin} position={[fx, -0.83, -0.01]} rotation={[0.12, 0, fx * 3]}>
+                <cylinderGeometry args={[0.0065, 0.005, 0.13, 5]} />
+              </mesh>
             ))}
           </group>
         ))}
-        <mesh material={skin} position={[0, 1.58, 0]}>
-          <cylinderGeometry args={[0.035, 0.05, 0.16, 8]} />
+        <mesh material={skin} position={[0, 1.48, 0]}>
+          <cylinderGeometry args={[0.038, 0.05, 0.16, 10]} />
         </mesh>
-        <group ref={head} position={[0, 1.71, 0]}>
-          <mesh material={skin} scale={[0.82, 1.2, 0.9]}>
-            <sphereGeometry args={[0.1, 16, 14]} />
+        <group ref={head} position={[0, 1.62, 0]}>
+          <mesh material={skin} scale={[0.82, 1.18, 0.9]}>
+            <sphereGeometry args={[0.1, 18, 16]} />
           </mesh>
-          {/* hollow sockets with burning red pupils */}
+          {/* dark, hollow eyes */}
           {[-1, 1].map((sd) => (
-            <group key={sd} position={[0.034 * sd, 0.02, -0.08]}>
-              <mesh material={mouth} scale={[1.2, 0.85, 0.4]}>
+            <group key={sd} position={[0.034 * sd, 0.015, -0.082]}>
+              <mesh material={mouth} scale={[1.25, 0.8, 0.4]}>
                 <sphereGeometry args={[0.024, 10, 8]} />
               </mesh>
               <mesh material={eyes} position={[0, 0, -0.008]}>
-                <sphereGeometry args={[0.012, 8, 6]} />
+                <sphereGeometry args={[0.0055, 6, 6]} />
               </mesh>
-              <sprite material={glow as THREE.SpriteMaterial} position={[0, 0, -0.03]} scale={[0.16, 0.16, 1]} />
             </group>
           ))}
-          {/* gaping, stretched mouth */}
-          <mesh material={mouth} position={[0, -0.07, -0.075]} scale={[0.75, 1.9, 0.4]}>
-            <sphereGeometry args={[0.028, 10, 8]} />
+          {/* thin, colourless mouth, cold and expressionless */}
+          <mesh material={mouth} position={[0, -0.06, -0.086]} scale={[1, 0.25, 0.3]}>
+            <sphereGeometry args={[0.02, 8, 6]} />
           </mesh>
-          {/* blood tears */}
-          {[-1, 1].map((sd) => (
-            <mesh key={'t' + sd} material={blood} position={[0.036 * sd, -0.04, -0.091]}>
-              <planeGeometry args={[0.007, 0.08]} />
+          {/* long, straight, messy black hair: crown, back curtain to the waist, front strands over the face */}
+          <mesh material={hair} position={[0, 0.025, 0.008]} scale={[1.06, 1.1, 1.06]}>
+            <sphereGeometry args={[0.106, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.56]} />
+          </mesh>
+          <mesh material={hair} position={[0, -0.36, 0.07]} scale={[1.35, 1, 0.38]}>
+            <capsuleGeometry args={[0.1, 0.7, 4, 12]} />
+          </mesh>
+          <group ref={hairFront}>
+            {[-0.075, -0.045, 0.05, 0.08].map((x, i) => (
+              <mesh key={i} material={hair} position={[x, -0.2 - (i % 2) * 0.04, -0.07 + Math.abs(x) * 0.25]} rotation={[0.04, 0, x * 0.6]} scale={[0.5, 1, 0.3]}>
+                <capsuleGeometry args={[0.04, 0.46 + (i % 2) * 0.12, 4, 8]} />
+              </mesh>
+            ))}
+            {/* one strand falling across the face */}
+            <mesh material={hair} position={[-0.012, -0.05, -0.092]} rotation={[0.08, 0, 0.18]} scale={[0.35, 1, 0.2]}>
+              <capsuleGeometry args={[0.03, 0.26, 4, 6]} />
             </mesh>
-          ))}
-          {/* wet black hair parted just enough to see the face */}
-          <mesh material={hair} position={[0, 0.03, 0.01]} scale={[1.06, 1.1, 1.06]}>
-            <sphereGeometry args={[0.105, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55]} />
-          </mesh>
-          <mesh material={hair} position={[0, -0.34, 0.06]} scale={[1.15, 1, 0.4]}>
-            <capsuleGeometry args={[0.1, 0.6, 4, 10]} />
-          </mesh>
-          {[-1, 1].map((sd) => (
-            <mesh key={'h' + sd} material={hair} position={[0.075 * sd, -0.25, -0.05]} rotation={[0, 0, -0.06 * sd]} scale={[0.45, 1, 0.35]}>
-              <capsuleGeometry args={[0.08, 0.55, 4, 8]} />
-            </mesh>
-          ))}
+          </group>
         </group>
+      </group>
+    </group>
+  )
+}
+
+function insideRoom(d: (typeof doors)[number], depth: number): [number, number] {
+  if (Math.abs(d.center[0]) > 1) return [d.center[0] + (d.center[0] < 0 ? -depth : depth), d.center[1]]
+  return [d.center[0], d.center[1] - depth]
+}
+
+/** Richa reacts: sets an avatar action and clears it again if nothing else replaced it. */
+function react(action: AvatarAction, ms: number) {
+  if (rt.action !== 'none' && rt.action !== 'listen' && action === 'listen') return
+  rt.action = action
+  setTimeout(() => rt.action === action && (rt.action = 'none'), ms)
+}
+
+// ---------- optional realistic ghost model: drop /public/models/ghost.glb (clips: Idle, Walk, optional Run) ----------
+export const GHOST_GLB = '/models/ghost.glb'
+
+function GhostGLB({ groupRef }: { groupRef: React.MutableRefObject<THREE.Group> }) {
+  const { scene, animations } = useGLTF(GHOST_GLB)
+  const inner = useRef<THREE.Group>(null!)
+  const { actions } = useAnimations(animations, inner)
+  const cur = useRef('')
+  const matsRef = useRef<THREE.Material[]>([])
+  useEffect(() => {
+    const box = new THREE.Box3().setFromObject(scene)
+    const h = box.max.y - box.min.y
+    if (h > 0) scene.scale.setScalar(1.68 / h)
+    const list: THREE.Material[] = []
+    scene.traverse((o: any) => {
+      if (o.isMesh) {
+        o.castShadow = true
+        const ms = Array.isArray(o.material) ? o.material : [o.material]
+        ms.forEach((m: THREE.Material) => {
+          m.transparent = true
+          list.push(m)
+        })
+      }
+    })
+    matsRef.current = list
+  }, [scene])
+  useFrame(() => {
+    const op = rt.ghost.opacity
+    for (const m of matsRef.current) {
+      m.opacity = op
+      m.depthWrite = op > 0.97
+    }
+    const st = rt.ghost.state
+    const want = st === 'chasing' ? 'Run' : st === 'stalking' || st === 'appearing' ? 'Walk' : 'Idle'
+    if (want !== cur.current) {
+      const find = (n: string) => Object.entries(actions).find(([k]) => k.toLowerCase().includes(n.toLowerCase()))?.[1]
+      const next = find(want) ?? find('Walk') ?? find('Idle')
+      find(cur.current)?.fadeOut(0.3)
+      next?.reset().fadeIn(0.3).play()
+      cur.current = want
+    }
+  })
+  // glTF models face +z; the outer group expects the face on -z, so turn it around
+  return (
+    <group ref={groupRef}>
+      <group ref={inner} rotation={[0, Math.PI, 0]}>
+        <primitive object={scene} />
       </group>
     </group>
   )
@@ -142,17 +228,18 @@ function inCorr(x: number, z: number) {
 }
 
 export function Ghost() {
+  const glb = useGlbAvailable(GHOST_GLB)
   const group = useRef<THREE.Group>(null!)
   const smoke = useRef<THREE.Points>(null!)
   const mats = useMemo(
     () => [
-      new THREE.MeshStandardMaterial({ color: '#b9bcb2', emissive: '#7f9488', emissiveIntensity: 0.4, roughness: 1, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }),
-      new THREE.MeshStandardMaterial({ color: '#a9ada3', emissive: '#56685e', emissiveIntensity: 0.5, roughness: 0.95, transparent: true, opacity: 0, depthWrite: false }),
-      new THREE.MeshStandardMaterial({ color: '#030202', roughness: 0.35, transparent: true, opacity: 0, depthWrite: false }),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(6, 0.2, 0.15), toneMapped: false, transparent: true, opacity: 0, depthWrite: false }),
-      new THREE.MeshStandardMaterial({ color: '#4a0006', emissive: '#2a0003', roughness: 0.4, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }),
-      new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0, depthWrite: false }),
-      new THREE.SpriteMaterial({ map: softDot(), color: new THREE.Color(3, 0.1, 0.05), toneMapped: false, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }),
+      new THREE.MeshStandardMaterial({ color: '#cbc5b6', emissive: '#3a4046', emissiveIntensity: 0.25, roughness: 0.95, transparent: true, opacity: 0, side: THREE.DoubleSide }),
+      new THREE.MeshStandardMaterial({ color: '#d4d6d0', emissive: '#4c5652', emissiveIntensity: 0.3, roughness: 0.8, transparent: true, opacity: 0 }),
+      new THREE.MeshStandardMaterial({ color: '#050404', roughness: 0.45, transparent: true, opacity: 0 }),
+      new THREE.MeshBasicMaterial({ color: '#9a9e9a', transparent: true, opacity: 0 }),
+      new THREE.MeshStandardMaterial({ color: '#4d0a0d', emissive: '#1c0204', roughness: 0.5, transparent: true, opacity: 0, side: THREE.DoubleSide }),
+      new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0 }),
+      new THREE.SpriteMaterial({ color: '#000', transparent: true, opacity: 0 }),
     ],
     [],
   )
@@ -173,7 +260,11 @@ export function Ghost() {
   const shadowFig = useRef<THREE.Mesh>(null!)
   const underDoor = useRef<THREE.Mesh>(null!)
   const windowFig = useRef<THREE.Mesh>(null!)
-  const fx = useRef({ cross: 0, crossZ: 0, crossDir: 1, under: 0, underDoor: '', win: 0 })
+  const fx = useRef({ cross: 0, crossZ: 0, crossDir: 1, under: 0, underDoor: '', win: 0, emerge: null as null | { from: [number, number]; to: [number, number] } })
+  // the scripted door encounter: a sound behind a closed door -> she is standing inside -> lights die ->
+  // she is gone -> Richa looks around -> she is right behind her -> Richa runs -> she follows, then vanishes
+  const enc = useRef({ armed: '', done: false, step: 0 })
+  const encOpacity = useRef(0)
 
   const ai = useRef({
     state: 'hidden' as GState,
@@ -201,11 +292,13 @@ export function Ghost() {
       setState('watching', 3)
     })
     // lets tests (and curious devs) trigger any event: bus.emit('ghost-event', 'chase')
-    const off3 = bus.on('ghost-event', (name: string) => run(name))
+    const off3 = bus.on('ghost-event', (name: string) => (name === 'encounter' ? startEncounter('', true) : run(name)))
+    const off4 = bus.on('door-opened', (id: string) => startEncounter(id))
     return () => {
       off1()
       off2()
       off3()
+      off4()
     }
   }, [])
 
@@ -239,6 +332,7 @@ export function Ghost() {
     if (ok('watch')) options.push(['watch', 3])
     if (ok('stalk') && intensity !== 'low' && inCorridor) options.push(['stalk', 2])
     if (ok('appear') && intensity !== 'low') options.push(['appear', 2])
+    if (ok('behind') && intensity !== 'low' && set.jumpScares && g.discovered.length >= 2) options.push(['behind', intensity === 'extreme' ? 1.5 : 0.7])
     if (ok('chase') && set.chases && intensity !== 'low' && inCorridor && g.discovered.length >= 1 && a.chaseCooldown <= 0 && p.z < -3 && p.z > -36) options.push(['chase', intensity === 'extreme' ? 3 : 1.6])
     for (const e of ['shadowCross', 'chandelier', 'portrait', 'footsteps', 'chair', 'window', 'flicker', 'underDoor', 'whisper', 'lightning']) {
       if (ok(e)) options.push([e, 1.4])
@@ -300,13 +394,32 @@ export function Ghost() {
           // doors are only ever opened or closed by the visitor
           return run('whisper')
         } else {
+          // she slowly emerges out of the dark room toward the open doorway
           const d = cands[Math.floor(Math.random() * cands.length)]
-          gh.pos.set(d.center[0] + (d.center[0] < 0 ? -1.0 : 1.0), 0, d.center[1])
+          const from = insideRoom(d, 3.0), to = insideRoom(d, 0.8)
+          fx.current.emerge = { from, to }
+          gh.pos.set(from[0], 0, from[1])
         }
-        setState('appearing', 1.6)
+        setState('appearing', 4.5)
         if (g.settings.jumpScares && g.settings.intensity === 'extreme') audio.sting(0.5)
         else audio.whisper(at(gh.pos.x, gh.pos.z, 1.6), 0.5)
         cd('appear', 50)
+        break
+      }
+      case 'behind': {
+        // suddenly right behind her
+        const back = new THREE.Vector3(-rt.camDir.x, 0, -rt.camDir.z).normalize().multiplyScalar(1.5)
+        const x = p.x + back.x, z = p.z + back.z
+        if (roomAt(x, z) !== roomAt(p.x, p.z)) return run('whisper')
+        gh.pos.set(x, 0, z)
+        fx.current.emerge = null
+        setState('appearing', 1.4)
+        rt.lightsFlicker = 0.8
+        if (g.settings.jumpScares) audio.sting(0.55)
+        audio.whisper(at(x, z, 1.6), 0.6)
+        react('lookback', 700)
+        setTimeout(() => react('fear', 900), 700)
+        cd('behind', 120)
         break
       }
       case 'chase': {
@@ -352,6 +465,7 @@ export function Ghost() {
         for (let i = 0; i < 5; i++) {
           setTimeout(() => audio.footstep(at(rt.player.x + back.x * (5 - i * 0.6), rt.player.z + back.z * (5 - i * 0.6), 0), 0.6, true), i * 520)
         }
+        setTimeout(() => react('listen', 2600), 900)
         cd('footsteps', 35)
         break
       }
@@ -380,12 +494,14 @@ export function Ghost() {
         fx.current.under = 2.4
         fx.current.underDoor = d.id
         audio.footstep(at(d.center[0], d.center[1], 0), 0.4, true)
+        setTimeout(() => react('listen', 2400), 500)
         cd('underDoor', 50)
         break
       }
       case 'whisper': {
         const ang = Math.random() * Math.PI * 2
         audio.whisper(at(p.x + Math.cos(ang) * 3, p.z + Math.sin(ang) * 3, 1.6), 0.45)
+        setTimeout(() => react('listen', 2400), 400)
         cd('whisper', 25)
         break
       }
@@ -397,6 +513,64 @@ export function Ghost() {
         bus.emit('mirror')
         cd('mirror', 60)
         break
+    }
+  }
+
+  function startEncounter(id: string, force = false) {
+    const E = enc.current
+    const a = ai.current
+    const g = useGame.getState()
+    if (!force && (E.done || E.armed !== id || g.settings.intensity === 'low')) return
+    if (a.state !== 'hidden' && a.state !== 'cooldown' && !force) return
+    const p = rt.player
+    const d = force ? doors.filter((x) => !x.locked && !x.exit).sort((m, n) => Math.hypot(m.center[0] - p.x, m.center[1] - p.z) - Math.hypot(n.center[0] - p.x, n.center[1] - p.z))[0] : doors.find((x) => x.id === id)!
+    const [x, z] = insideRoom(d, 2.2)
+    rt.ghost.pos.set(x, 0, z)
+    E.done = true
+    E.armed = ''
+    E.step = 0
+    encOpacity.current = 1
+    setState('encounter', 6)
+  }
+
+  function encounterTick(dt: number) {
+    const a = ai.current
+    const E = enc.current
+    const g = useGame.getState()
+    const set = g.settings
+    const p = rt.player
+    const t = a.t
+    const once = (n: number) => E.step < n && (E.step = n)
+    if (t > 0.35 && once(1)) {
+      // she is standing silently in the room
+      react('fear', 900)
+      if (set.jumpScares) audio.sting(0.35)
+    }
+    if (t > 1.9 && once(2)) {
+      // the lights die and she is gone
+      rt.lightsFlicker = 1.4
+      rt.flashFlicker = 1.4
+      encOpacity.current = 0
+      audio.whisper({ x: rt.ghost.pos.x, y: 1.6, z: rt.ghost.pos.z }, 0.5)
+    }
+    if (t > 2.7 && once(3)) react('listen', 1800)
+    if (t > 4.5 && once(4)) {
+      // ...and right behind her
+      const back = new THREE.Vector3(-rt.camDir.x, 0, -rt.camDir.z).normalize().multiplyScalar(1.6)
+      rt.ghost.pos.set(THREE.MathUtils.clamp(p.x + back.x, -1.5, 1.5), 0, p.z + back.z)
+      encOpacity.current = 1
+      rt.lightsFlicker = 0.8
+      if (set.jumpScares) audio.sting(0.6)
+      react('lookback', 600)
+      setTimeout(() => react('fear', 700), 600)
+    }
+    if (t > 5.6 && once(5)) {
+      if (set.chases && set.intensity !== 'low') {
+        // she follows briefly, then vanishes into the dark
+        setState('chasing', 2.2 + 4.5)
+        a.t = 2.2
+        audio.sting(0.3)
+      } else setState('disappearing')
     }
   }
 
@@ -445,6 +619,19 @@ export function Ghost() {
 
     switch (a.state) {
       case 'hidden': {
+        const E = enc.current
+        if (!E.done && !reading && set.intensity !== 'low' && g.discovered.length >= 1 && roomAt(p.x, p.z) === 0) {
+          const near = doors.find((d) => !d.locked && !d.exit && d.id !== 'd8' && !g.doors[d.id] && !g.discovered.includes(d.room) && Math.hypot(d.center[0] - p.x, d.center[1] - p.z) < 2.6)
+          if (near && E.armed !== near.id) {
+            // a mysterious sound from behind the wooden door
+            E.armed = near.id
+            const [x, z] = insideRoom(near, 1.2)
+            audio.scrape({ x, y: 1, z })
+            setTimeout(() => audio.footstep({ x, y: 0, z }, 0.5, true), 700)
+            setTimeout(() => react('listen', 2200), 300)
+            a.next = Math.max(a.next, 12)
+          }
+        }
         if (!reading && !rt.frozen && !a.ending) {
           const pace = set.intensity === 'extreme' ? 1.7 : set.intensity === 'low' ? 0.55 : 1
           a.next -= dt * pace
@@ -456,17 +643,19 @@ export function Ghost() {
         break
       }
       case 'watching': {
-        targetOpacity = 0.85
+        targetOpacity = 1
         gh.yaw = Math.atan2(toP.x, toP.z)
         if (canSee(gh.pos.x, gh.pos.z, 0.9)) a.lookedAt += dt
         if (a.t > a.duration || dist < 3.2 || a.lookedAt > 2.4) setState('disappearing')
         break
       }
       case 'stalking': {
-        targetOpacity = 0.75
+        targetOpacity = 1
         gh.yaw = Math.atan2(toP.x, toP.z)
-        if (dist > 5.5) {
-          const step = Math.min(dist - 5.5, 1.5 * dt)
+        // stands perfectly still, then lurches forward in short bursts
+        const burst = a.t % 1.8 > 1.25
+        if (dist > 5.5 && burst) {
+          const step = Math.min(dist - 5.5, 4.2 * dt)
           gh.pos.addScaledVector(toP.normalize(), step)
           a.stepAcc += step
           if (a.stepAcc > 0.8) {
@@ -483,9 +672,24 @@ export function Ghost() {
         break
       }
       case 'appearing': {
-        targetOpacity = 0.9
+        targetOpacity = 1
         gh.yaw = Math.atan2(toP.x, toP.z)
-        if (a.t > a.duration) setState('disappearing')
+        // slowly emerging out of a dark room toward the doorway
+        if (fx.current.emerge) {
+          const e = fx.current.emerge
+          const k = Math.min(1, a.t / a.duration)
+          gh.pos.set(e.from[0] + (e.to[0] - e.from[0]) * k, 0, e.from[1] + (e.to[1] - e.from[1]) * k)
+        }
+        if (a.t > a.duration) {
+          fx.current.emerge = null
+          setState('disappearing')
+        }
+        break
+      }
+      case 'encounter': {
+        encounterTick(dt)
+        targetOpacity = encOpacity.current
+        gh.yaw = Math.atan2(toP.x, toP.z)
         break
       }
       case 'chasing': {
@@ -509,7 +713,7 @@ export function Ghost() {
           }
           break
         }
-        targetOpacity = 0.95
+        targetOpacity = 1
         gh.yaw = Math.atan2(toP.x, toP.z)
         const speed = set.intensity === 'extreme' ? 3.9 : 3.4
         gh.pos.addScaledVector(toP.clone().normalize(), speed * dt)
@@ -541,19 +745,22 @@ export function Ghost() {
     const cur = mats[0].opacity
     const speedF = a.state === 'appearing' ? 8 : a.state === 'disappearing' ? 3 : 3.5
     const op = cur + (targetOpacity - cur) * Math.min(1, dt * speedF)
-    const flick = targetOpacity > 0 && Math.random() < 0.04 ? 0.3 : 1
+    const flick = targetOpacity > 0 && rt.lightsFlicker > 0.5 && Math.random() < 0.08 ? 0.15 : 1
     mats[0].opacity = op * flick
     mats[1].opacity = op * flick
     mats[2].opacity = Math.min(1, op * 1.15) * flick
-    mats[3].opacity = Math.min(1, op * 1.4) * (Math.random() < 0.03 ? 0.2 : 1)
-    mats[4].opacity = Math.min(1, op * 1.1) * flick
-    mats[5].opacity = Math.min(1, op * 1.2) * flick
-    mats[6].opacity = mats[3].opacity * 0.9
+    mats[3].opacity = Math.min(1, op) * flick
+    mats[4].opacity = Math.min(1, op) * flick
+    mats[5].opacity = Math.min(1, op) * flick
+    mats[6].opacity = 0
+    const solid = op > 0.97
+    for (const m of mats) m.depthWrite = solid
     gh.opacity = op
     gh.visible = op > 0.02
     group.current.visible = gh.visible
-    group.current.position.set(gh.pos.x, 0.05 + Math.sin(state.clock.elapsedTime * 1.7) * 0.04, gh.pos.z)
-    group.current.rotation.y = gh.yaw
+    group.current.position.set(gh.pos.x, 0, gh.pos.z)
+    // the model's face is on its local -z side; gh.yaw points +z at Richa
+    group.current.rotation.y = gh.yaw + Math.PI
 
     // smoke where she fades
     smokeMat.opacity = a.state === 'disappearing' ? 0.5 * (1 - a.t / 0.7) : op * 0.18
@@ -594,7 +801,15 @@ export function Ghost() {
 
   return (
     <>
-      <GhostModel groupRef={group} mats={mats} />
+      {glb ? (
+        <Boundary fallback={<GhostModel groupRef={group} mats={mats} />}>
+          <Suspense fallback={<GhostModel groupRef={group} mats={mats} />}>
+            <GhostGLB groupRef={group} />
+          </Suspense>
+        </Boundary>
+      ) : (
+        <GhostModel groupRef={group} mats={mats} />
+      )}
       <points ref={smoke} geometry={smokeGeo} material={smokeMat} />
       <mesh ref={shadowFig} visible={false} rotation={[0, Math.PI / 2, 0]}>
         <planeGeometry args={[0.6, 2.0]} />

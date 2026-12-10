@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { useEffect, useMemo, useRef } from 'react'
-import { Canvas, useFrame, useThree } from '@react-three/fiber'
+import { Canvas, useFrame, useThree, advance } from '@react-three/fiber'
 import { AdaptiveDpr, PerformanceMonitor } from '@react-three/drei'
 import { EffectComposer, Bloom, Vignette, Noise, ChromaticAberration } from '@react-three/postprocessing'
 import { BlendFunction } from 'postprocessing'
@@ -208,4 +208,4 @@ export default function Game() {
 }
 
 // dev-only handle for automated testing in the browser console
-if (import.meta.env.DEV) (window as any).__hr = { rt, useGame, bus }
+if (import.meta.env.DEV) (window as any).__hr = { rt, useGame, bus, advance }
