@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { type AvatarAction, rt, bus } from './runtime'
-import { doors, roomAt, corridor } from './layout'
+import { doors, roomAt, corridor, roomDefs } from './layout'
 import { audio } from './audio'
 import { useGame } from '../state/store'
 import { softDot } from './textures'
@@ -16,7 +16,7 @@ import { Boundary, useGlbAvailable } from './Avatar'
 // A director also fires smaller paranormal events with their own cooldowns so nothing stacks up.
 // ------------------------------------------------------------------------------------------
 
-type GState = 'hidden' | 'watching' | 'stalking' | 'appearing' | 'encounter' | 'chasing' | 'disappearing' | 'cooldown' | 'holding'
+type GState = 'hidden' | 'watching' | 'stalking' | 'appearing' | 'encounter' | 'chasing' | 'disappearing' | 'cooldown' | 'holding' | 'flying'
 
 function GhostModel({ groupRef, mats }: { groupRef: React.MutableRefObject<THREE.Group>; mats: THREE.Material[] }) {
   // Procedural stand-in styled after the reference: a solid, pale woman in a long, dirty, blood-flecked
@@ -227,6 +227,8 @@ function inCorr(x: number, z: number) {
   return x > corridor.minX + 0.4 && x < corridor.maxX - 0.4 && z > corridor.minZ + 0.5 && z < corridor.maxZ - 0.5
 }
 
+const tmpFly = new THREE.Vector3()
+
 export function Ghost() {
   const glb = useGlbAvailable(GHOST_GLB)
   const group = useRef<THREE.Group>(null!)
@@ -278,6 +280,9 @@ export function Ghost() {
     lastChaseEnd: 0,
     caught: false,
     ending: false,
+    flyTilt: 0,
+    fly: null as null | { pts: THREE.Vector3[]; circle?: { cx: number; cz: number; r: number; a0: number; dir: number } },
+    flyY: 0,
   })
 
   useEffect(() => {
@@ -356,6 +361,8 @@ export function Ghost() {
     if (ok('behind') && intensity !== 'low' && set.jumpScares && g.discovered.length >= 2) options.push(['behind', intensity === 'extreme' ? 2.5 : 1.4])
     if (ok('chase') && set.chases && intensity !== 'low' && inCorridor && g.discovered.length >= 1 && a.chaseCooldown <= 0 && p.z < -3 && p.z > -36) options.push(['chase', intensity === 'extreme' ? 3 : 1.6])
     if (ok('distantScream') && intensity !== 'low') options.push(['distantScream', 1.2])
+    // she flies through the air, here and there, across the hallway or around the room you are in
+    if (ok('fly')) options.push(['fly', intensity === 'low' ? 3 : 6])
     for (const e of ['shadowCross', 'chandelier', 'portrait', 'footsteps', 'chair', 'window', 'flicker', 'underDoor', 'whisper', 'lightning']) {
       if (ok(e)) options.push([e, 1.4])
     }
@@ -398,6 +405,36 @@ export function Ghost() {
         setState('watching', 6 + Math.random() * 3)
         if (Math.random() < 0.6) audio.wail(at(gh.pos.x, gh.pos.z, 1.6), 0.45)
         cd('watch', 22)
+        break
+      }
+      case 'fly': {
+        const room = roomAt(p.x, p.z)
+        const fwd = new THREE.Vector3(rt.camDir.x, 0, rt.camDir.z).normalize()
+        if (room === 0) {
+          // swoops in from the dark ahead, weaves from wall to wall over the hallway and passes by
+          const dirZ = fwd.z <= 0 ? -1 : 1
+          const zc = (z: number) => THREE.MathUtils.clamp(z, -37.5, 1.5)
+          const side = Math.random() < 0.5 ? -1 : 1
+          a.fly = {
+            pts: [
+              new THREE.Vector3(1.4 * side, 2.7, zc(p.z + dirZ * 11)),
+              new THREE.Vector3(-1.5 * side, 1.5, zc(p.z + dirZ * 6)),
+              new THREE.Vector3(1.5 * side, 2.4, zc(p.z + dirZ * 2.2)),
+              new THREE.Vector3(-1.2 * side, 2.6, zc(p.z - dirZ * 4)),
+              new THREE.Vector3(0.6 * side, 3.2, zc(p.z - dirZ * 10)),
+            ],
+          }
+        } else {
+          // circles high around the room, close under the ceiling
+          const R = roomDefs.find((r) => r.id === room)!
+          const w = R.rect.maxX - R.rect.minX, h = R.rect.maxZ - R.rect.minZ
+          a.fly = { pts: [], circle: { cx: R.center[0], cz: R.center[1], r: Math.min(w, h) * 0.32, a0: Math.random() * 6.28, dir: Math.random() < 0.5 ? -1 : 1 } }
+        }
+        audio.whoosh(at(p.x + fwd.x * 6, p.z + fwd.z * 6, 2), 0.45, 1.6)
+        setTimeout(() => audio.wail(at(gh.pos.x, gh.pos.z, 2), 0.4), 600)
+        rt.lightsFlicker = Math.max(rt.lightsFlicker, 0.5)
+        setState('flying', room === 0 ? 5.5 : 7)
+        cd('fly', 16)
         break
       }
       case 'stalk': {
@@ -688,6 +725,44 @@ export function Ghost() {
         gh.yaw = Math.atan2(R.x - gh.pos.x, R.z - gh.pos.z)
         break
       }
+      case 'flying': {
+        targetOpacity = a.t < 0.4 ? a.t / 0.4 : a.t > a.duration - 0.6 ? Math.max(0, (a.duration - a.t) / 0.6) : 1
+        const F = a.fly
+        const k = Math.min(1, a.t / Math.max(0.1, a.duration))
+        const prev = tmpFly.copy(gh.pos)
+        const prevY = a.flyY
+        if (F?.circle) {
+          const C = F.circle
+          const ang = C.a0 + C.dir * k * Math.PI * 2.4
+          const rr = C.r * (0.75 + 0.25 * Math.sin(k * 9))
+          gh.pos.set(C.cx + Math.cos(ang) * rr, 0, C.cz + Math.sin(ang) * rr)
+          a.flyY = 1.7 + Math.sin(k * 14) * 0.35
+        } else if (F) {
+          // smooth curve through the swoop points
+          const n = F.pts.length - 1
+          const f = k * n
+          const i = Math.min(n - 1, Math.floor(f))
+          const u = f - i
+          const p0 = F.pts[Math.max(0, i - 1)], p1 = F.pts[i], p2 = F.pts[i + 1], p3 = F.pts[Math.min(n, i + 2)]
+          const cr = (a0: number, a1: number, a2: number, a3: number) =>
+            0.5 * (2 * a1 + (-a0 + a2) * u + (2 * a0 - 5 * a1 + 4 * a2 - a3) * u * u + (-a0 + 3 * a1 - 3 * a2 + a3) * u * u * u)
+          gh.pos.set(cr(p0.x, p1.x, p2.x, p3.x), 0, cr(p0.z, p1.z, p2.z, p3.z))
+          a.flyY = cr(p0.y, p1.y, p2.y, p3.y) - 1
+          // never pass straight through the visitor
+          const dx = gh.pos.x - p.x, dz = gh.pos.z - p.z, dd = Math.hypot(dx, dz)
+          if (dd < 1.1 && a.flyY < 1.4) a.flyY = 1.4
+        }
+        const vx = gh.pos.x - prev.x, vz = gh.pos.z - prev.z
+        if (Math.hypot(vx, vz) > 1e-4) gh.yaw = Math.atan2(vx, vz)
+        a.flyTilt = THREE.MathUtils.clamp((a.flyY - prevY) / Math.max(dt, 1e-3) * -0.08, -0.4, 0.4) + 0.35
+        if (a.t > a.duration) {
+          a.fly = null
+          a.flyY = 0
+          setState('hidden')
+          a.next = Math.max(a.next, 4)
+        }
+        break
+      }
       case 'watching': {
         targetOpacity = 1
         gh.yaw = Math.atan2(toP.x, toP.z)
@@ -804,9 +879,12 @@ export function Ghost() {
     gh.opacity = op
     gh.visible = op > 0.02
     group.current.visible = gh.visible
-    group.current.position.set(gh.pos.x, 0, gh.pos.z)
+    const flying = a.state === 'flying'
+    group.current.position.set(gh.pos.x, flying ? a.flyY : 0, gh.pos.z)
     // the model's face is on its local -z side; gh.yaw points +z at Richa
     group.current.rotation.y = gh.yaw + Math.PI
+    // leaning into the flight, hair and dress trailing behind
+    group.current.rotation.x += ((flying ? -a.flyTilt : 0) - group.current.rotation.x) * Math.min(1, dt * 5)
 
     // smoke where she fades
     smokeMat.opacity = a.state === 'disappearing' ? 0.5 * (1 - a.t / 0.7) : op * 0.18

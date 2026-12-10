@@ -10,6 +10,7 @@ import { Rooms } from './Rooms'
 import { Player, walkPath } from './Player'
 import { Ghost } from './Ghost'
 import { Richa } from './Richa'
+import { Bats } from './Bats'
 import { doors, doorById } from './layout'
 import { rt, bus } from './runtime'
 import { softDot } from './textures'
@@ -206,6 +207,7 @@ export default function Game() {
       <Player />
       <Ghost />
       <Richa />
+      <Bats />
       <Dust count={graphics === 'low' ? 120 : graphics === 'medium' ? 300 : 600} />
       {graphics !== 'low' && <FogLayer />}
       <EscapeSequence />

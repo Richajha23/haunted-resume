@@ -31,6 +31,26 @@ export function Intro({ onEnter, onPro, onSettings }: { onEnter: () => void; onP
   const front = useRef<HTMLCanvasElement>(null)
   const [t, setT] = useState(0)
   const [skipped, setSkipped] = useState(false)
+  // after ENTER: the camera glides up the path, slowly, until the front door fills the screen
+  const [zoom, setZoom] = useState(false)
+  const [origin, setOrigin] = useState('50% 85%')
+  const hall = useRef<HTMLDivElement>(null)
+  // the whole intro slowly pushes in toward the front door, so the zoom has one fixed centre
+  useEffect(() => {
+    const measure = () => {
+      const el = hall.current
+      const door = el?.querySelector('.mdoor') as SVGGraphicsElement | null
+      if (!el || !door) return
+      const prev = el.style.transform
+      el.style.transform = 'none'
+      const r = door.getBoundingClientRect()
+      el.style.transform = prev
+      setOrigin(`${r.left + r.width / 2}px ${r.top + r.height * 0.55}px`)
+    }
+    measure()
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
+  }, [])
   const settings = useGame((s) => s.settings)
   const reduced = settings.reducedMotion
   const blood = settings.blood
@@ -171,6 +191,17 @@ export function Intro({ onEnter, onPro, onSettings }: { onEnter: () => void; onP
     }
   }, [blood, reduced])
 
+  const approach = () => {
+    if (zoom) return
+    setZoom(true)
+    const dur = reduced ? 1800 : 6500
+    // footsteps on the gravel path, getting closer to the door
+    const steps = reduced ? 0 : 10
+    for (let i = 0; i < steps; i++) setTimeout(() => audio.footstep(undefined, 0.25 + i * 0.03), 400 + i * 560)
+    setTimeout(() => audio.heartbeat(80, 0.4), dur * 0.5)
+    setTimeout(onEnter, dur - 400)
+  }
+
   const name = profile.name.toUpperCase()
   const avatarIn = time > 4
   const ghostPass = time > 5.2 && time < 6.6
@@ -179,8 +210,18 @@ export function Intro({ onEnter, onPro, onSettings }: { onEnter: () => void; onP
   const buttons = time > 11
 
   return (
-    <div className="intro">
-      <div className="intro-hall" style={{ opacity: Math.min(1, Math.max(0.15, (time - 0.5) / 3)) }}>
+    <div className={'intro' + (zoom ? ' approaching' : '')}>
+      <div
+        ref={hall}
+        className="intro-hall"
+        style={{
+          opacity: zoom ? 1 : Math.min(1, Math.max(0.15, (time - 0.5) / 3)),
+          transformOrigin: origin,
+          // a slow push-in while the intro plays, then the long walk up to the door
+          transform: zoom ? 'scale(9)' : `scale(${1 + Math.min(time, 13) * 0.006})`,
+          transition: zoom ? `transform ${reduced ? 1.8 : 6.5}s cubic-bezier(0.45, 0, 0.75, 1), opacity 1s` : 'opacity 1s',
+        }}
+      >
         <MansionArt ghostWindow={ghostPass || time > 8.5} />
       </div>
       <canvas ref={back} className="intro-canvas" />
@@ -219,7 +260,7 @@ export function Intro({ onEnter, onPro, onSettings }: { onEnter: () => void; onP
           <p>She is trapped somewhere inside. Find her. Learn her story. Get her out.</p>
         </div>
         <div className={'intro-buttons' + (buttons ? ' in' : '')}>
-          <button className="btn cine primary" onClick={onEnter} disabled={!buttons}>
+          <button className="btn cine primary" onClick={approach} disabled={!buttons || !!zoom}>
             ENTER IF YOU DARE
           </button>
           <button className="btn cine" onClick={onPro} disabled={!buttons}>

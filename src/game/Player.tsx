@@ -5,6 +5,7 @@ import { rt, bus, forwardOf } from './runtime'
 import { activeBoxes, resolve, rayDist } from './collision'
 import { doors, doorById, items, roomAt, roomDefs, START, DoorDef, Item, CORRIDOR_H, ROOM_H } from './layout'
 import { audio } from './audio'
+import { Avatar, avatarRefs } from './Avatar'
 import { useGame } from '../state/store'
 import { rooms } from '../data/resume'
 
@@ -168,6 +169,7 @@ function useKeyboard() {
       }
       if (k === 'shift') rt.runHeld = true
       if (k === 'e' || k === 'enter') interact()
+      if (k === 'v') g.setSetting('firstPerson', !g.settings.firstPerson)
       if (k === 'f') {
         g.toggleFlashlight()
         audio.spark()
@@ -292,6 +294,7 @@ function usePointer() {
 // ---------- the player ----------
 export function Player() {
   const body = useRef<THREE.Group>(null!)
+  const me = useRef<THREE.Group>(null!)
   const spot = useRef<THREE.SpotLight>(null!)
   const spotTarget = useMemo(() => new THREE.Object3D(), [])
   const lensMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#fff7e0', emissive: '#fff2c8', emissiveIntensity: 0, side: THREE.DoubleSide }), [])
@@ -425,8 +428,8 @@ export function Player() {
     rt.moving = rt.speed > 0.2
     rt.running = running
 
-    body.current.position.set(p.x, 0, p.z)
-    body.current.rotation.y = rt.playerYaw
+    me.current.position.set(p.x, 0, p.z)
+    me.current.rotation.y = rt.playerYaw
 
     // ----- room tracking -----
     const room = roomAt(p.x, p.z)
@@ -502,7 +505,9 @@ export function Player() {
     g.setHint(blocked ? null : hint)
 
     // ----- camera -----
-    const fp = true
+    const fp = set.firstPerson
+    me.current.visible = !fp
+    body.current.visible = fp
     const pitch = rt.camPitch
     const f = tmp.v.set(-Math.sin(rt.camYaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(rt.camYaw) * Math.cos(pitch))
     const eye = tmp.w.set(p.x, fp ? 1.58 : 1.55, p.z)
@@ -544,7 +549,9 @@ export function Player() {
     // ----- flashlight -----
     const on = g.flashlight
     // beam starts just in front of the hand-held torch so it does not light the torch itself
-    tmp.hand.set(p.x + Math.cos(rt.camYaw) * 0.22 + rt.camDir.x * 0.75, 1.32 + rt.camDir.y * 0.75, p.z - Math.sin(rt.camYaw) * 0.22 + rt.camDir.z * 0.75)
+    const handObj = avatarRefs.hand
+    if (!fp && handObj) handObj.getWorldPosition(tmp.hand)
+    else tmp.hand.set(p.x + Math.cos(rt.camYaw) * 0.22 + rt.camDir.x * 0.75, 1.32 + rt.camDir.y * 0.75, p.z - Math.sin(rt.camYaw) * 0.22 + rt.camDir.z * 0.75)
     spot.current.position.copy(tmp.hand)
     spotTarget.position.set(tmp.hand.x + rt.camDir.x * 8, tmp.hand.y + rt.camDir.y * 8 - 0.4, tmp.hand.z + rt.camDir.z * 8)
     let fl = rt.flashFlicker > 0 ? (Math.random() < 0.5 ? 0.05 : 1) : 1
@@ -564,6 +571,9 @@ export function Player() {
 
   return (
     <>
+      <group ref={me}>
+        <Avatar glb={false} who="visitor" />
+      </group>
       <group ref={body}>
         <group rotation={[-Math.PI / 2 + 0.08, 0, 0.05]}>
           <mesh>

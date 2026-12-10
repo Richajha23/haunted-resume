@@ -78,6 +78,7 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
         <Toggle k="sound" label="Sound" />
         <Slider k="volume" label="Volume" min={0} max={1} step={0.05} />
         <Slider k="sensitivity" label="Camera sensitivity" min={0.3} max={2.5} step={0.05} />
+        <Toggle k="firstPerson" label="First-person camera (hide your avatar)" hint="(V)" />
         <Toggle k="clickToMove" label="Click / tap the floor to walk" />
         <div className="btn-row">
           <button className="btn" onClick={toggleFull}>

@@ -33,7 +33,7 @@ export const defaultSettings: Settings = {
   sensitivity: 1,
   reducedMotion: prefersReduced,
   brightness: 1,
-  firstPerson: true,
+  firstPerson: false,
   clickToMove: true,
 }
 
@@ -178,7 +178,7 @@ export const useGame = create<State>()(
       merge: (persisted: any, current) => ({
         ...current,
         ...(persisted || {}),
-        settings: { ...defaultSettings, ...(persisted?.settings || {}), firstPerson: true },
+        settings: { ...defaultSettings, ...(persisted?.settings || {}) },
       }),
     },
   ),

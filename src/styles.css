@@ -276,7 +276,10 @@ kbd { font-family: 'JetBrains Mono', monospace; font-size: 0.75em; border: 1px s
 }
 
 /* ---------- mansion art ---------- */
-.intro-hall { position: absolute; inset: 0; transition: opacity 1s; }
+.intro-hall { position: absolute; inset: 0; transition: opacity 1s; will-change: transform; }
+/* walking up to the front door: everything but the mansion fades away */
+.intro.approaching .intro-text, .intro.approaching .intro-avatar, .intro.approaching .skip, .intro.approaching .intro-ghost { opacity: 0 !important; transition: opacity 1.2s ease; pointer-events: none; }
+.intro.approaching .intro-canvas:not(.front) { opacity: 0.35; transition: opacity 3s; }
 .mansion-art { width: 100%; height: 100%; display: block; }
 .mansion-art .mw { animation: winFlicker 7s infinite; }
 .mansion-art .mdoor { animation: winFlicker 5s infinite 1s; }

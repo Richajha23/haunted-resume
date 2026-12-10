@@ -161,7 +161,7 @@ export function Hud({ onPro }: { onPro: () => void }) {
           {!isTouch && <kbd>E</kbd>} {hint}
         </button>
       )}
-      {!isTouch && <div className="hud-keys">WASD move · drag mouse to look · double-click to lock mouse · SHIFT run · E interact · F flashlight · M map · ESC pause · click floor to walk</div>}
+      {!isTouch && <div className="hud-keys">WASD move · drag mouse to look · double-click to lock mouse · SHIFT run · E interact · F flashlight · M map · V camera · ESC pause · click floor to walk</div>}
     </div>
   )
 }

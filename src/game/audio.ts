@@ -389,6 +389,65 @@ class AudioEngine {
     this.slam()
   }
 
+  /** air rushing past: the ghost flying by */
+  whoosh(at?: Vec, vol = 0.5, dur = 1.4) {
+    if (!this.ctx) return
+    const ctx = this.ctx
+    const t = ctx.currentTime
+    const n = this.noise(false)
+    const bp = ctx.createBiquadFilter()
+    bp.type = 'bandpass'
+    bp.Q.value = 1.4
+    bp.frequency.setValueAtTime(250, t)
+    bp.frequency.exponentialRampToValueAtTime(1600, t + dur * 0.55)
+    bp.frequency.exponentialRampToValueAtTime(300, t + dur)
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(0, t)
+    g.gain.linearRampToValueAtTime(vol, t + dur * 0.5)
+    g.gain.linearRampToValueAtTime(0, t + dur)
+    n.connect(bp).connect(g).connect(this.out(at))
+    n.start(t, Math.random(), dur + 0.1)
+  }
+
+  /** bat squeaks and wing flutter */
+  bats(at?: Vec, vol = 0.35) {
+    if (!this.ctx) return
+    const ctx = this.ctx
+    const t = ctx.currentTime
+    const out = this.out(at)
+    for (let i = 0; i < 5; i++) {
+      const st = t + Math.random() * 0.9
+      const o = ctx.createOscillator()
+      o.type = 'sine'
+      o.frequency.setValueAtTime(5200 + Math.random() * 2500, st)
+      o.frequency.exponentialRampToValueAtTime(3000 + Math.random() * 900, st + 0.07)
+      const g = ctx.createGain()
+      g.gain.setValueAtTime(0, st)
+      g.gain.linearRampToValueAtTime(vol * 0.25, st + 0.01)
+      g.gain.exponentialRampToValueAtTime(0.0001, st + 0.08)
+      o.connect(g).connect(out)
+      o.start(st)
+      o.stop(st + 0.1)
+    }
+    // flutter: noise chopped at wing-beat rate
+    const n = this.noise(false)
+    const bp = ctx.createBiquadFilter()
+    bp.type = 'bandpass'
+    bp.frequency.value = 900
+    bp.Q.value = 0.8
+    const g = ctx.createGain()
+    g.gain.value = 0
+    const lfo = ctx.createOscillator()
+    lfo.frequency.value = 14
+    const lg = ctx.createGain()
+    lg.gain.value = vol * 0.35
+    lfo.connect(lg).connect(g.gain)
+    n.connect(bp).connect(g).connect(out)
+    n.start(t, Math.random(), 1.3)
+    lfo.start(t)
+    lfo.stop(t + 1.3)
+  }
+
   scrape(at?: Vec) {
     if (!this.ctx) return
     const ctx = this.ctx

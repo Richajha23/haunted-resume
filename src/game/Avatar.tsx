@@ -29,24 +29,29 @@ function mat(color: string, rough = 0.85, extra: Partial<THREE.MeshStandardMater
   return new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: 0, ...extra })
 }
 
-export function ProceduralAvatar() {
+export type Who = 'richa' | 'visitor'
+
+/** who: 'richa' is the trapped girl; 'visitor' is the person playing (hooded jacket, jeans, short hair, flashlight) */
+export function ProceduralAvatar({ who = 'richa' }: { who?: Who }) {
+  const V_ = who === 'visitor'
   const m = useMemo(
     () => ({
-      skin: mat(SKIN, 0.6),
-      sweater: mat(SWEATER, 0.6),
+      skin: mat(V_ ? '#b98568' : SKIN, 0.6),
+      sweater: mat(V_ ? '#2e3a33' : SWEATER, V_ ? 0.85 : 0.6),
+      sleeve: mat(V_ ? '#2e3a33' : SKIN, V_ ? 0.85 : 0.6),
       skirt: mat(DENIM, 0.75, { side: THREE.DoubleSide }),
       boot: mat('#2a1d15', 0.55, { metalness: 0.05 }),
       leather: mat('#5a3622', 0.6),
       buckle: mat('#b9bcc2', 0.3, { metalness: 0.9 }),
       navy: mat(NAVY, 0.8),
-      denim: mat(DENIM, 0.9),
+      denim: mat(V_ ? '#27344a' : DENIM, 0.9),
       hair: mat(HAIR, 0.55, { metalness: 0.05 }),
       white: mat('#0f0f12', 0.35, { metalness: 0.2 }),
       sole: mat('#050505', 0.8),
       shirt: mat(SHIRT, 0.8),
       eye: mat('#f2eee8', 0.3),
       iris: mat('#1e120c', 0.2),
-      lips: mat('#a5615a', 0.5),
+      lips: mat(V_ ? '#8e5a4c' : '#a5615a', 0.5),
       brow: mat('#1a100c', 0.8),
       metal: mat('#2b2b2e', 0.35, { metalness: 0.8 }),
       lens: new THREE.MeshStandardMaterial({ color: '#fff7e0', emissive: '#fff2c8', emissiveIntensity: 0 }),
@@ -74,6 +79,7 @@ export function ProceduralAvatar() {
   const st = useRef({ phase: 0, blink: 2.5, blinkT: 0, look: 0, lookT: 0, lookTarget: 0, actT: 0, lastAction: 'none' })
 
   useEffect(() => {
+    if (!V_) return
     avatarRefs.hand = hand.current
     return () => {
       avatarRefs.hand = null
@@ -84,8 +90,8 @@ export function ProceduralAvatar() {
     const dt = Math.min(dtRaw, 0.05)
     const s = st.current
     const t = state.clock.elapsedTime
-    const D = rt.richa
-    const flash = false // the visitor carries the flashlight now
+    const D = V_ ? { speed: rt.speed, action: rt.action, fear: rt.fear } : rt.richa
+    const flash = V_ && useGame.getState().flashlight
     const speed = D.speed
     const running = speed > 3
     const moving = speed > 0.2
@@ -258,7 +264,7 @@ export function ProceduralAvatar() {
     lerp(rEl.current, 'x', rElb)
 
     // hair sway
-    hairBack.current.rotation.x = 0.08 + lean * 0.6 + (moving ? Math.sin(s.phase) * 0.04 : Math.sin(t) * 0.01)
+    if (hairBack.current) hairBack.current.rotation.x = 0.08 + lean * 0.6 + (moving ? Math.sin(s.phase) * 0.04 : Math.sin(t) * 0.01)
 
     // blink
     s.blink -= dt
@@ -270,7 +276,7 @@ export function ProceduralAvatar() {
     eyes.current.scale.y = s.blinkT > 0 ? 0.1 : 1
 
     m.lens.emissiveIntensity = flash ? 3 : 0
-    hand.current.visible = flash
+    hand.current.visible = V_
   })
 
   const V = (x: number, y: number, z: number) => [x, y, z] as [number, number, number]
@@ -278,15 +284,15 @@ export function ProceduralAvatar() {
   const arm = (side: 1 | -1, sh: any, el: any, isRight: boolean) => (
     <group ref={sh} position={V(0.2 * side, 0.4, 0)}>
       {/* sleeveless: bare shoulder and arm */}
-      <mesh material={m.skin} position={V(0, -0.03, 0)} castShadow>
-        <sphereGeometry args={[0.052, 12, 10]} />
+      <mesh material={m.sleeve} position={V(0, -0.03, 0)} castShadow>
+        <sphereGeometry args={[V_ ? 0.062 : 0.052, 12, 10]} />
       </mesh>
-      <mesh material={m.skin} position={V(0, -0.15, 0)} castShadow>
-        <capsuleGeometry args={[0.042, 0.2, 4, 10]} />
+      <mesh material={m.sleeve} position={V(0, -0.15, 0)} castShadow>
+        <capsuleGeometry args={[V_ ? 0.052 : 0.042, 0.2, 4, 10]} />
       </mesh>
       <group ref={el} position={V(0, -0.29, 0)}>
-        <mesh material={m.skin} position={V(0, -0.12, 0)} castShadow>
-          <capsuleGeometry args={[0.037, 0.19, 4, 10]} />
+        <mesh material={m.sleeve} position={V(0, -0.12, 0)} castShadow>
+          <capsuleGeometry args={[V_ ? 0.046 : 0.037, 0.19, 4, 10]} />
         </mesh>
         <mesh material={m.skin} position={V(0, -0.3, 0)} scale={V(0.8, 1.15, 0.55)}>
           <sphereGeometry args={[0.048, 12, 10]} />
@@ -354,8 +360,8 @@ export function ProceduralAvatar() {
         </mesh>
         <group ref={torso} position={V(0, 0.1, 0)}>
           {/* bare midriff between the tank top and the trousers */}
-          <mesh material={m.skin} position={V(0, 0.03, 0)} castShadow>
-            <cylinderGeometry args={[0.142, 0.15, 0.1, 16]} />
+          <mesh material={V_ ? m.sweater : m.skin} position={V(0, 0.03, 0)} castShadow>
+            <cylinderGeometry args={[V_ ? 0.16 : 0.142, V_ ? 0.168 : 0.15, 0.1, 16]} />
           </mesh>
           <group ref={chest}>
             <mesh material={m.sweater} position={V(0, 0.27, 0)} castShadow>
@@ -366,9 +372,22 @@ export function ProceduralAvatar() {
               <sphereGeometry args={[0.2, 16, 10]} />
             </mesh>
             {/* scoop neckline of the tank top */}
-            <mesh material={m.skin} position={V(0, 0.42, -0.11)} rotation={[0.55, 0, 0]} scale={V(1.25, 0.75, 0.3)}>
-              <sphereGeometry args={[0.07, 12, 8]} />
-            </mesh>
+            {!V_ && (
+              <mesh material={m.skin} position={V(0, 0.42, -0.11)} rotation={[0.55, 0, 0]} scale={V(1.25, 0.75, 0.3)}>
+                <sphereGeometry args={[0.07, 12, 8]} />
+              </mesh>
+            )}
+            {V_ && (
+              <>
+                {/* hood lying on the back of the jacket, and the front zip */}
+                <mesh material={m.sweater} position={V(0, 0.46, 0.11)} scale={V(1.2, 0.7, 0.8)}>
+                  <sphereGeometry args={[0.1, 14, 10]} />
+                </mesh>
+                <mesh material={m.metal} position={V(0, 0.25, -0.172)}>
+                  <boxGeometry args={[0.008, 0.36, 0.006]} />
+                </mesh>
+              </>
+            )}
             {/* leather crossbody strap over the left shoulder, with buckles, to a pack on the back */}
             <mesh material={m.leather} position={V(-0.02, 0.27, -0.172)} rotation={[0.05, 0, -0.62]}>
               <boxGeometry args={[0.045, 0.46, 0.012]} />
@@ -428,6 +447,8 @@ export function ProceduralAvatar() {
               <mesh material={m.skin} position={V(0, 0.14, -0.02)}>
                 <boxGeometry args={[0.004, 0.003, 0.09]} />
               </mesh>
+              {!V_ && (
+                <>
               {[-1, 1].map((sx) => (
                 <mesh key={sx} material={m.hair} position={V(0.083 * sx, -0.06, -0.035)} rotation={[0.1, 0, 0.1 * sx]} scale={V(0.35, 1, 0.35)}>
                   <capsuleGeometry args={[0.03, 0.16, 4, 8]} />
@@ -443,6 +464,8 @@ export function ProceduralAvatar() {
               <mesh ref={hairBack} material={m.hair} position={V(0, -0.24, 0.12)} scale={V(0.6, 1, 0.55)}>
                 <capsuleGeometry args={[0.06, 0.48, 4, 12]} />
               </mesh>
+                </>
+              )}
             </group>
           </group>
         </group>
@@ -473,7 +496,6 @@ function GLBAvatar({ url }: { url: string }) {
     })
     const target = (rightHand as THREE.Object3D | null) ?? scene
     target.add(handObj.current)
-    avatarRefs.hand = handObj.current
   }, [scene])
 
   useFrame(() => {
@@ -520,7 +542,8 @@ export function useGlbAvailable(url = AVATAR_GLB) {
   return ok
 }
 
-export function Avatar({ glb }: { glb: boolean }) {
+export function Avatar({ glb, who = 'richa' }: { glb: boolean; who?: Who }) {
+  if (who === 'visitor') return <ProceduralAvatar who="visitor" />
   if (!glb) return <ProceduralAvatar />
   return (
     <Boundary fallback={<ProceduralAvatar />}>
