@@ -9,6 +9,8 @@ import { Doors } from './Doors'
 import { Rooms } from './Rooms'
 import { Player, walkPath } from './Player'
 import { Ghost } from './Ghost'
+import { Richa } from './Richa'
+import { doors, doorById } from './layout'
 import { rt, bus } from './runtime'
 import { softDot } from './textures'
 import { audio } from './audio'
@@ -83,11 +85,15 @@ function EscapeSequence() {
         rt.frozen = true
         rt.keys.clear()
         g.setHint(null)
-        g.setDoor('exit', true)
-        audio.creak({ x: 0, y: 1.6, z: -50 }, 0.9, 2.6)
-        g.setObjective('Run into the moonlight.')
+        // leave through whichever door is open: the hall's exit, or the front door after the rescue
+        const door = doors.find((d) => d.exit && !d.locked) ?? doorById.exit
+        const out = door.id === 'entrance' ? 1 : -1
+        const dz = door.center[1]
+        g.setDoor(door.id, true)
+        audio.creak({ x: 0, y: 1.6, z: dz }, 0.9, 2.6)
+        g.setObjective('Run into the moonlight with Richa.')
         setTimeout(() => {
-          bus.emit('final-ghost', { x: rt.player.x * 0.5, z: rt.player.z + 4.6 })
+          bus.emit('final-ghost', { x: rt.player.x * 0.5, z: rt.player.z - out * 4.6 })
           rt.action = 'lookback'
           rt.fear = 1
           audio.heartbeat(150, 0.9)
@@ -97,11 +103,13 @@ function EscapeSequence() {
           rt.action = 'none'
           rt.frozen = false
           rt.runHeld = true
-          walkPath([{ x: rt.player.x * 0.5, z: -48.8 }, { x: 0, z: -51 }, { x: 0, z: -58 }])
+          walkPath([{ x: rt.player.x * 0.5, z: dz - out * 1.2 }, { x: 0, z: dz + out * 1 }, { x: 0, z: dz + out * 8 }])
         }, 2600)
         setTimeout(() => {
           rt.runHeld = false
           useGame.getState().setEscaped(true)
+          useGame.getState().setRescue('saved')
+          rt.richa.state = 'escaped'
           useGame.getState().setPhase('ending')
           rt.frozen = false
         }, 6200)
@@ -197,6 +205,7 @@ export default function Game() {
       <Rooms />
       <Player />
       <Ghost />
+      <Richa />
       <Dust count={graphics === 'low' ? 120 : graphics === 'medium' ? 300 : 600} />
       {graphics !== 'low' && <FogLayer />}
       <EscapeSequence />

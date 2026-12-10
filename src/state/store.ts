@@ -33,17 +33,21 @@ export const defaultSettings: Settings = {
   sensitivity: 1,
   reducedMotion: prefersReduced,
   brightness: 1,
-  firstPerson: false,
+  firstPerson: true,
   clickToMove: true,
 }
 
 export type Panel = { room: number; item: string } | null
+export type Rescue = 'trapped' | 'freed' | 'saved'
 export type Notice = { id: number; text: string; sub?: string } | null
 
 type State = {
   phase: Phase
   settings: Settings
   discovered: number[]
+  /** rooms 1–7 whose memory has been read; each one breaks a seal on Richa */
+  seals: number[]
+  rescue: Rescue
   doors: Record<string, boolean>
   panel: Panel
   paused: boolean
@@ -61,6 +65,8 @@ type State = {
   setPhase: (p: Phase) => void
   setSetting: <K extends keyof Settings>(k: K, v: Settings[K]) => void
   discover: (room: number) => void
+  breakSeal: (room: number) => void
+  setRescue: (r: Rescue) => void
   setDoor: (id: string, open: boolean) => void
   openPanel: (room: number, item: string) => void
   closePanel: () => void
@@ -80,7 +86,7 @@ type State = {
 }
 
 let noticeId = 1
-export const START_OBJECTIVE = 'Discover your story. Survive the mansion. Find the exit.'
+export const START_OBJECTIVE = 'Find Richa. Read a memory in each room to break the 7 seals.'
 
 export const useGame = create<State>()(
   persist(
@@ -88,6 +94,8 @@ export const useGame = create<State>()(
       phase: 'gate',
       settings: defaultSettings,
       discovered: [],
+      seals: [],
+      rescue: 'trapped',
       doors: {},
       panel: null,
       paused: false,
@@ -109,10 +117,25 @@ export const useGame = create<State>()(
         if (d.includes(room)) return
         const next = [...d, room].sort((a, b) => a - b)
         set({ discovered: next })
-        get().notify('NEW MEMORY UNLOCKED', `${next.length} / 8 memories recovered`)
+        get().notify('ROOM FOUND', `${next.length} / 8 rooms explored`)
       },
+      breakSeal: (room) => {
+        if (room < 1 || room > 7) return
+        const sl = get().seals
+        if (sl.includes(room)) return
+        const next = [...sl, room].sort((a, b) => a - b)
+        set({ seals: next })
+        get().notify(
+          next.length === 7 ? 'THE LAST SEAL IS BROKEN' : 'A SEAL IS BROKEN',
+          next.length === 7 ? 'Go to the final hall and free Richa.' : `${next.length} / 7 seals broken. Richa is a little closer to free.`,
+        )
+      },
+      setRescue: (r) => set({ rescue: r }),
       setDoor: (id, open) => set({ doors: { ...get().doors, [id]: open } }),
-      openPanel: (room, item) => set({ panel: { room, item } }),
+      openPanel: (room, item) => {
+        set({ panel: { room, item } })
+        get().breakSeal(room)
+      },
       closePanel: () => set({ panel: null }),
       setPaused: (v) => set({ paused: v }),
       setMapOpen: (v) => set({ mapOpen: v }),
@@ -135,6 +158,8 @@ export const useGame = create<State>()(
       restart: () =>
         set({
           discovered: [],
+          seals: [],
+          rescue: 'trapped',
           doors: {},
           panel: null,
           paused: false,
@@ -149,11 +174,11 @@ export const useGame = create<State>()(
     }),
     {
       name: 'haunted-resume-v1',
-      partialize: (s) => ({ settings: s.settings, discovered: s.discovered, escaped: s.escaped }),
+      partialize: (s) => ({ settings: s.settings, discovered: s.discovered, seals: s.seals, escaped: s.escaped }),
       merge: (persisted: any, current) => ({
         ...current,
         ...(persisted || {}),
-        settings: { ...defaultSettings, ...(persisted?.settings || {}) },
+        settings: { ...defaultSettings, ...(persisted?.settings || {}), firstPerson: true },
       }),
     },
   ),

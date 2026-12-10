@@ -16,7 +16,7 @@ import { Boundary, useGlbAvailable } from './Avatar'
 // A director also fires smaller paranormal events with their own cooldowns so nothing stacks up.
 // ------------------------------------------------------------------------------------------
 
-type GState = 'hidden' | 'watching' | 'stalking' | 'appearing' | 'encounter' | 'chasing' | 'disappearing' | 'cooldown'
+type GState = 'hidden' | 'watching' | 'stalking' | 'appearing' | 'encounter' | 'chasing' | 'disappearing' | 'cooldown' | 'holding'
 
 function GhostModel({ groupRef, mats }: { groupRef: React.MutableRefObject<THREE.Group>; mats: THREE.Material[] }) {
   // Procedural stand-in styled after the reference: a solid, pale woman in a long, dirty, blood-flecked
@@ -294,11 +294,27 @@ export function Ghost() {
     // lets tests (and curious devs) trigger any event: bus.emit('ghost-event', 'chase')
     const off3 = bus.on('ghost-event', (name: string) => (name === 'encounter' ? startEncounter('', true) : run(name)))
     const off4 = bus.on('door-opened', (id: string) => startEncounter(id))
+    // she seizes Richa during the escape, and lets go when the visitor pulls her free
+    const off5 = bus.on('ghost-hold', (p: { x: number; z: number }) => {
+      rt.ghost.pos.set(p.x, 0, p.z)
+      fx.current.emerge = null
+      setState('holding')
+    })
+    const off6 = bus.on('ghost-release', () => {
+      if (ai.current.state !== 'holding') return
+      setState('disappearing')
+      if (useGame.getState().settings.chases && Math.random() < 0.5) setTimeout(() => {
+        const a = ai.current
+        if (a.state === 'hidden' || a.state === 'cooldown') setState('chasing', 7)
+      }, 2500)
+    })
     return () => {
       off1()
       off2()
       off3()
       off4()
+      off5()
+      off6()
     }
   }, [])
 
@@ -611,7 +627,7 @@ export function Ghost() {
       rt.frozen = false
       ai.current.caught = false
       useGame.getState().setScare(null)
-      useGame.getState().notify('YOU WOKE UP AGAIN', 'Your memories are safe. She is still out there.')
+      useGame.getState().notify('YOU CAME TO', 'She knocked you out. Your progress is safe, and Richa is still waiting for you.')
     }, 1900)
     setState('disappearing')
   }
@@ -631,7 +647,7 @@ export function Ghost() {
     a.t += dt
 
     // ghost never attacks while you are reading resume content
-    if (reading && a.state !== 'hidden' && a.state !== 'cooldown' && a.state !== 'disappearing' && !a.ending) {
+    if (reading && a.state !== 'hidden' && a.state !== 'cooldown' && a.state !== 'disappearing' && a.state !== 'holding' && !a.ending) {
       setState('disappearing')
     }
 
@@ -663,6 +679,13 @@ export function Ghost() {
             pickEvent()
           }
         }
+        break
+      }
+      case 'holding': {
+        // Richa.tsx moves her along with Richa; she only has to face her
+        targetOpacity = 1
+        const R = rt.richa.pos
+        gh.yaw = Math.atan2(R.x - gh.pos.x, R.z - gh.pos.z)
         break
       }
       case 'watching': {

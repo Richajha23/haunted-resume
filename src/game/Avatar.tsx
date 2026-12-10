@@ -84,12 +84,13 @@ export function ProceduralAvatar() {
     const dt = Math.min(dtRaw, 0.05)
     const s = st.current
     const t = state.clock.elapsedTime
-    const flash = useGame.getState().flashlight
-    const speed = rt.speed
+    const D = rt.richa
+    const flash = false // the visitor carries the flashlight now
+    const speed = D.speed
     const running = speed > 3
     const moving = speed > 0.2
-    if (rt.action !== s.lastAction) {
-      s.lastAction = rt.action
+    if (D.action !== s.lastAction) {
+      s.lastAction = D.action
       s.actT = 0
     }
     s.actT += dt
@@ -135,14 +136,14 @@ export function ProceduralAvatar() {
     } else s.look *= 0.9
 
     // flashlight arm: right arm raised forward
-    if (flash && rt.action === 'none') {
+    if (flash && D.action === 'none') {
       rArm = 1.15 + Math.sin(t * 1.3) * 0.02
       rElb = 0.25
       rArmZ = 0.02
     }
 
     // actions
-    const a = rt.action
+    const a = D.action
     const at = s.actT
     if (a === 'door') {
       const k = Math.sin(Math.min(1, at / 0.9) * Math.PI)
@@ -189,6 +190,40 @@ export function ProceduralAvatar() {
       lArm = 0.35 * k
       lElb = 0.9 * k
       if (flash) rArm = 1.05 + Math.sin(at * 2.2 - 0.3) * 0.12
+    } else if (a === 'chained') {
+      // kneeling, wrists chained above her head, struggling now and then
+      const tug = Math.max(0, Math.sin(t * 0.9)) ** 6
+      // upright kneel: knees on the floor, shins flat behind her
+      hipY = 0.5
+      lean = 0.06 + tug * 0.1
+      headPitch = 0.3 - tug * 0.35
+      torsoYaw = Math.sin(t * 1.3) * 0.12 + Math.sin(t * 17) * 0.03 * tug
+      headYaw = s.look * 0.6
+      lHip.current.rotation.x = 0.12
+      rHip.current.rotation.x = 0.08
+      lKn.current.rotation.x = -1.5
+      rKn.current.rotation.x = -1.52
+      lArm = 2.75 + tug * 0.15
+      rArm = 2.75 + tug * 0.15
+      lArmZ = 0.32
+      rArmZ = -0.32
+      lElb = 0.35 + tug * 0.4
+      rElb = 0.35 + tug * 0.4
+    } else if (a === 'grabbed') {
+      // dragged backwards by the ghost, reaching out for help
+      const shake = Math.sin(t * 19) * 0.05
+      lean = -0.32
+      hipY -= 0.06
+      lArm = 1.55 + shake
+      rArm = 1.45 - shake
+      lElb = 0.15
+      rElb = 0.2
+      lArmZ = -0.1
+      rArmZ = 0.1
+      headPitch = -0.15
+      torsoYaw = shake * 2
+      lKn.current.rotation.x = -0.35
+      rKn.current.rotation.x = -0.2
     } else if (a === 'pickup') {
       const k = Math.sin(Math.min(1, at / 1.2) * Math.PI)
       lean = 0.7 * k
@@ -199,7 +234,7 @@ export function ProceduralAvatar() {
     }
 
     // running away from her: deeper lean, pumping arms, panicked glances over the shoulder
-    if (a === 'none' && running && rt.fear > 0.45) {
+    if (a === 'none' && running && D.fear > 0.45) {
       lean = 0.32
       lArm *= 1.25
       if (!flash) rArm *= 1.25
@@ -235,6 +270,7 @@ export function ProceduralAvatar() {
     eyes.current.scale.y = s.blinkT > 0 ? 0.1 : 1
 
     m.lens.emissiveIntensity = flash ? 3 : 0
+    hand.current.visible = flash
   })
 
   const V = (x: number, y: number, z: number) => [x, y, z] as [number, number, number]
@@ -443,9 +479,10 @@ function GLBAvatar({ url }: { url: string }) {
   useFrame(() => {
     const find = (n: string) => Object.entries(actions).find(([k]) => k.toLowerCase().includes(n.toLowerCase()))?.[1]
     // optional clips for reactions; falls back to locomotion when a clip is missing
-    const ACTION_CLIPS: Record<string, string> = { door: 'OpenDoor', fear: 'Fear', lookback: 'LookBack', listen: 'LookAround', wake: 'StandUp', pickup: 'PickUp' }
-    const clip = ACTION_CLIPS[rt.action]
-    const loco = rt.speed > 3 ? 'Run' : rt.speed > 0.2 ? 'Walk' : 'Idle'
+    const ACTION_CLIPS: Record<string, string> = { door: 'OpenDoor', fear: 'Fear', lookback: 'LookBack', listen: 'LookAround', wake: 'StandUp', pickup: 'PickUp', chained: 'Chained', grabbed: 'Grabbed' }
+    const D = rt.richa
+    const clip = ACTION_CLIPS[D.action]
+    const loco = D.speed > 3 ? 'Run' : D.speed > 0.2 ? 'Walk' : 'Idle'
     const want = clip && find(clip) ? clip : loco
     if (want !== cur.current) {
       const next = find(want) ?? find('Idle')

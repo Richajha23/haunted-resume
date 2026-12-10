@@ -4,7 +4,6 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { rt, bus, forwardOf } from './runtime'
 import { activeBoxes, resolve, rayDist } from './collision'
 import { doors, doorById, items, roomAt, roomDefs, START, DoorDef, Item, CORRIDOR_H, ROOM_H } from './layout'
-import { Avatar, avatarRefs, useGlbAvailable } from './Avatar'
 import { audio } from './audio'
 import { useGame } from '../state/store'
 import { rooms } from '../data/resume'
@@ -28,12 +27,13 @@ export function interact(t: Target = focus) {
   if (t.kind === 'door') {
     const d = t.door
     if (d.locked) {
-      g.notify('IT WON’T OPEN', 'The front door is sealed. The only way out is through the mansion.')
+      if (d.id === 'exit') g.notify('SHE SEALED IT', 'This door will not open now. Run back to the front door with Richa.')
+      else g.notify('IT WON’T OPEN', 'The front door is sealed. Somewhere in this house, Richa is trapped. Find her first.')
       audio.creak({ x: d.center[0], y: 1, z: d.center[1] }, 0.3, 0.6)
       return
     }
     if (d.exit) {
-      bus.emit('escape')
+      tryEscape()
       return
     }
     const open = !g.doors[d.id]
@@ -46,8 +46,24 @@ export function interact(t: Target = focus) {
     return
   }
   const it = t.item
+  if (it.id === 'richa') {
+    const R = rt.richa
+    if (R.state === 'grabbed') return bus.emit('pull-richa')
+    if (R.state !== 'trapped') return
+    const n = g.seals.length
+    if (n < 7) {
+      g.notify('THE SEAL HOLDS', `Richa is bound by 7 seals. Read a memory in each room (01–07) to break them. ${n} / 7 broken.`)
+      audio.whisper({ x: R.pos.x, y: 1.4, z: R.pos.z }, 0.5)
+      return
+    }
+    return bus.emit('free-richa')
+  }
   if (it.id === 'escape') {
-    bus.emit('escape')
+    if (doorById.exit.locked) {
+      g.notify('SHE SEALED IT', 'This door will not open now. Run back to the front door with Richa.')
+      return
+    }
+    tryEscape()
     return
   }
   if (it.id === 'chest') {
@@ -62,6 +78,28 @@ export function interact(t: Target = focus) {
   audio.chime()
   g.openPanel(it.room, it.id)
 }
+
+/** leave the mansion, but never without Richa */
+function tryEscape() {
+  const g = useGame.getState()
+  const R = rt.richa
+  if (R.state === 'trapped' || R.state === 'freeing') {
+    g.notify('NOT WITHOUT HER', 'Richa is still chained in the final hall. Break the 7 seals and free her.')
+    return
+  }
+  if (R.state === 'grabbed') {
+    g.notify('SHE HAS RICHA', 'Go back and pull her free.')
+    return
+  }
+  if (Math.hypot(R.pos.x - rt.player.x, R.pos.z - rt.player.z) > 4.5) {
+    g.notify('WAIT FOR RICHA', 'She is falling behind. Stay close so she can follow you.')
+    return
+  }
+  bus.emit('escape')
+}
+
+/** Richa as an interaction target; her position moves, so it is updated every frame */
+export const richaItem: Item = { id: 'richa', room: 8, pos: [0, 1.2, -44.2], radius: 2.3, label: 'Richa' }
 
 // ---------- click-to-move routing through doors ----------
 type WP = { x: number; z: number; door?: string; then?: Target }
@@ -134,7 +172,6 @@ function useKeyboard() {
         g.toggleFlashlight()
         audio.spark()
       }
-      if (k === 'v') g.setSetting('firstPerson', !g.settings.firstPerson)
     }
     const up = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase()
@@ -257,7 +294,7 @@ export function Player() {
   const body = useRef<THREE.Group>(null!)
   const spot = useRef<THREE.SpotLight>(null!)
   const spotTarget = useMemo(() => new THREE.Object3D(), [])
-  const glb = useGlbAvailable()
+  const lensMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#fff7e0', emissive: '#fff2c8', emissiveIntensity: 0, side: THREE.DoubleSide }), [])
   const { camera } = useThree()
   const st = useRef({ stride: 0, lastRoom: -1, introT: 0 })
   const tmp = useMemo(() => ({ v: new THREE.Vector3(), w: new THREE.Vector3(), hand: new THREE.Vector3() }), [])
@@ -277,21 +314,20 @@ export function Player() {
     const g = useGame.getState()
     const fresh = g.discovered.length === 0 && !g.flashlight
     if (fresh) {
-      rt.action = 'wake'
       rt.frozen = true
-      g.setObjective('Where am I…? Find a light.')
+      rt.camPitch = -0.5
+      g.setObjective('Somewhere in this house, a girl is screaming…')
       const t1 = setTimeout(() => {
-        rt.action = 'pickup'
-        audio.footstep(undefined, 0.3)
-      }, 3600)
+        audio.scream({ x: 0, y: 1.6, z: -44 }, 0.7, true)
+        rt.camPitch = -0.05
+      }, 1400)
       const t2 = setTimeout(() => {
-        rt.action = 'none'
         rt.frozen = false
         useGame.getState().toggleFlashlight(true)
         audio.spark()
-        useGame.getState().setObjective('Discover your story. Survive the mansion. Find the exit.')
-        useGame.getState().notify('THE HAUNTED RESUME', 'Eight doors. Eight memories. One way out.')
-      }, 4900)
+        useGame.getState().setObjective('Find Richa. Read a memory in each room to break the 7 seals.')
+        useGame.getState().notify('FIND RICHA', 'Richa Kumari is trapped in this mansion. Learn who she is, break the 7 seals that hold her, and get her out.')
+      }, 4200)
       return () => {
         clearTimeout(t1)
         clearTimeout(t2)
@@ -391,7 +427,6 @@ export function Player() {
 
     body.current.position.set(p.x, 0, p.z)
     body.current.rotation.y = rt.playerYaw
-    body.current.visible = !set.firstPerson
 
     // ----- room tracking -----
     const room = roomAt(p.x, p.z)
@@ -404,11 +439,17 @@ export function Player() {
         const s = doorSides(d)
         rt.checkpoint = { x: s.in.x, z: s.in.z, yaw: rt.playerYaw }
         const info = rooms.find((r) => r.id === room)
-        if (info) g.setObjective(`${info.name} — ${info.section}. Examine the glowing objects.`)
+        if (room === 8) {
+          if (rt.richa.state === 'trapped') g.setObjective(g.seals.length < 7 ? `Richa is chained here. ${7 - g.seals.length} seal${7 - g.seals.length === 1 ? '' : 's'} still hold her.` : 'All 7 seals are broken. Free Richa.')
+        } else if (info && rt.richa.state !== 'following' && rt.richa.state !== 'grabbed') {
+          g.setObjective(g.seals.includes(room) ? `${info.name} — ${info.section}. This seal is already broken.` : `${info.name} — ${info.section}. Read a glowing memory to break a seal.`)
+        }
       } else {
         rt.checkpoint = { x: p.x, z: p.z, yaw: rt.playerYaw }
-        const left = 8 - useGame.getState().discovered.length
-        g.setObjective(left > 0 ? `${left} memor${left === 1 ? 'y' : 'ies'} still hidden. Survive the mansion. Find the exit.` : 'Every memory recovered. Escape through the final door.')
+        const n = useGame.getState().seals.length
+        const R = rt.richa.state
+        if (R === 'following' || R === 'grabbed') g.setObjective('Escape through the front door with Richa. Keep her close.')
+        else g.setObjective(n < 7 ? `${7 - n} seal${7 - n === 1 ? '' : 's'} still hold Richa. Search the rooms.` : 'All 7 seals are broken. Go to the final hall and free Richa.')
       }
     }
 
@@ -423,6 +464,17 @@ export function Player() {
         best = { kind: 'item', item: it }
       }
     }
+    {
+      const R = rt.richa
+      richaItem.pos[0] = R.pos.x
+      richaItem.pos[2] = R.pos.z
+      const dR = Math.hypot(p.x - R.pos.x, p.z - R.pos.z)
+      const reachable = R.state === 'grabbed' || (R.state === 'trapped' && room === 8)
+      if (reachable && dR < richaItem.radius) {
+        best = { kind: 'item', item: richaItem }
+        bestD = dR
+      }
+    }
     if (!best) {
       for (const d of doors) {
         const dd = Math.hypot(p.x - d.center[0], p.z - d.center[1])
@@ -434,18 +486,23 @@ export function Player() {
     }
     focus = best
     let hint: string | null = null
-    if (best?.kind === 'item') hint = best.item.label
-    else if (best?.kind === 'door') {
+    if (best?.kind === 'item') {
+      hint = best.item.label
+      if (best.item.id === 'richa') {
+        const R = rt.richa.state
+        hint = R === 'grabbed' ? 'Pull Richa free' : g.seals.length < 7 ? `Richa is bound — ${7 - g.seals.length} seal${7 - g.seals.length === 1 ? '' : 's'} left` : 'Break her chains — free Richa'
+      }
+    } else if (best?.kind === 'door') {
       const d = best.door
       const info = rooms.find((r) => r.id === d.room)
-      if (d.locked) hint = 'Try the front door'
-      else if (d.exit) hint = 'Open the exit door — escape'
+      if (d.locked) hint = d.id === 'exit' ? 'The door is sealed — run for the front door' : 'Try the front door'
+      else if (d.exit) hint = d.id === 'entrance' ? 'Open the front door — escape with Richa' : 'Open the exit door'
       else hint = `${g.doors[d.id] ? 'Close' : 'Open'} door ${info?.code} — ${info?.name}`
     }
     g.setHint(blocked ? null : hint)
 
     // ----- camera -----
-    const fp = set.firstPerson
+    const fp = true
     const pitch = rt.camPitch
     const f = tmp.v.set(-Math.sin(rt.camYaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(rt.camYaw) * Math.cos(pitch))
     const eye = tmp.w.set(p.x, fp ? 1.58 : 1.55, p.z)
@@ -486,20 +543,42 @@ export function Player() {
 
     // ----- flashlight -----
     const on = g.flashlight
-    const hand = avatarRefs.hand
-    if (hand && !fp) hand.getWorldPosition(tmp.hand)
-    else tmp.hand.set(p.x + Math.cos(rt.camYaw) * 0.25, 1.25, p.z - Math.sin(rt.camYaw) * 0.25)
+    // beam starts just in front of the hand-held torch so it does not light the torch itself
+    tmp.hand.set(p.x + Math.cos(rt.camYaw) * 0.22 + rt.camDir.x * 0.75, 1.32 + rt.camDir.y * 0.75, p.z - Math.sin(rt.camYaw) * 0.22 + rt.camDir.z * 0.75)
     spot.current.position.copy(tmp.hand)
     spotTarget.position.set(tmp.hand.x + rt.camDir.x * 8, tmp.hand.y + rt.camDir.y * 8 - 0.4, tmp.hand.z + rt.camDir.z * 8)
     let fl = rt.flashFlicker > 0 ? (Math.random() < 0.5 ? 0.05 : 1) : 1
     rt.flashFlicker = Math.max(0, rt.flashFlicker - dt)
     spot.current.intensity = on ? 38 * fl : 0
+
+    // the flashlight held in front of the camera, bottom right
+    const torch = body.current
+    torch.position.copy(camera.position)
+    torch.quaternion.copy(camera.quaternion)
+    const sway = set.reducedMotion ? 0 : Math.sin(rt.time * (running ? 13 : 8) * 0.5) * 0.012 * Math.min(1, rt.speed / 2)
+    torch.translateX(0.24 + sway)
+    torch.translateY(-0.24 + Math.abs(sway))
+    torch.translateZ(-0.5)
+    lensMat.emissiveIntensity = on ? 1.2 * fl : 0
   })
 
   return (
     <>
       <group ref={body}>
-        <Avatar glb={glb} />
+        <group rotation={[-Math.PI / 2 + 0.08, 0, 0.05]}>
+          <mesh>
+            <cylinderGeometry args={[0.028, 0.024, 0.26, 14]} />
+            <meshStandardMaterial color="#26272b" roughness={0.4} metalness={0.7} />
+          </mesh>
+          <mesh position={[0, 0.15, 0]}>
+            <cylinderGeometry args={[0.042, 0.03, 0.06, 16]} />
+            <meshStandardMaterial color="#3a3b40" roughness={0.35} metalness={0.8} />
+          </mesh>
+          <mesh position={[0, 0.182, 0]} rotation={[-Math.PI / 2, 0, 0]} material={lensMat}>
+            <circleGeometry args={[0.036, 16]} />
+          </mesh>
+
+        </group>
       </group>
       <primitive object={spotTarget} />
       <spotLight ref={spot} target={spotTarget} color="#fff1d6" intensity={0} angle={0.42} penumbra={0.55} distance={18} decay={1.6} castShadow={shadows} shadow-mapSize={[1024, 1024]} shadow-bias={-0.0005} shadow-camera-near={0.3} />

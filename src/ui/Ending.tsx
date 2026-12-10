@@ -6,6 +6,7 @@ import { audio } from '../game/audio'
 
 export function Ending({ onReturn, onPro }: { onReturn: () => void; onPro: () => void }) {
   const discovered = useGame((s) => s.discovered)
+  const seals = useGame((s) => s.seals)
   const [stage, setStage] = useState(0)
   const [form, setForm] = useState(false)
   useEffect(() => {
@@ -20,11 +21,11 @@ export function Ending({ onReturn, onPro }: { onReturn: () => void; onPro: () =>
     <div className="ending">
       <div className="moon" />
       <div className={'end-inner s' + stage}>
-        <h1 className="end-title">YOU SURVIVED MY WORLD.</h1>
+        <h1 className="end-title">YOU SAVED ME.</h1>
         <h2 className="end-name">{profile.name.toUpperCase()}</h2>
         <p className="end-role">{profile.shortTitle}</p>
-        <p className="end-quote">“Now let’s build something extraordinary together.”</p>
-        <p className="small">Memories recovered: {discovered.length} / 8</p>
+        <p className="end-quote">“Thank you for finding me. Now let’s build something extraordinary together.”</p>
+        <p className="small">Seals broken: {seals.length} / 7 · Rooms explored: {discovered.length} / 8</p>
         <ContactLinks />
         <div className="btn-row center">
           <button className="btn" onClick={() => setForm((v) => !v)}>

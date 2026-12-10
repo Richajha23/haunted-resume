@@ -1,0 +1,302 @@
+// Richa: the girl the visitor rescues. She starts chained in the final hall inside a ring of 7 seals.
+// Reading a memory in each of rooms 1–7 breaks one seal. With all 7 broken the visitor frees her,
+// the hall's exit slams shut, the front door opens, and she follows the visitor back through the
+// mansion while the ghost tries to drag her away.
+import * as THREE from 'three'
+import { useEffect, useMemo, useRef } from 'react'
+import { useFrame } from '@react-three/fiber'
+import { rt, bus } from './runtime'
+import { Avatar, useGlbAvailable } from './Avatar'
+import { activeBoxes, resolve } from './collision'
+import { doorById, roomAt } from './layout'
+import { audio } from './audio'
+import { useGame } from '../state/store'
+
+const HOME = { x: 0, z: -44.2 }
+const RADIUS = 0.26
+
+/** puts the exit doors back the way a fresh game expects them */
+export function resetRescueDoors() {
+  const exit = doorById.exit, front = doorById.entrance
+  exit.locked = false
+  exit.exit = true
+  front.locked = true
+  front.exit = false
+  front.open = 0
+}
+
+export function Richa() {
+  const glb = useGlbAvailable()
+  const body = useRef<THREE.Group>(null!)
+  const seal = useRef<THREE.Group>(null!)
+  const chains = useRef<THREE.Group>(null!)
+  const glow = useRef<THREE.PointLight>(null!)
+  const seals = useGame((s) => s.seals)
+  const ai = useRef({
+    trail: [] as { x: number; z: number }[],
+    ti: 0,
+    grabT: 9,
+    grabsLeft: 2,
+    grabbedFor: 0,
+    freeT: -1,
+  })
+  const runeMats = useMemo(
+    () => Array.from({ length: 7 }, () => new THREE.MeshBasicMaterial({ color: '#ff2a3a', transparent: true, opacity: 0.95, toneMapped: false })),
+    [],
+  )
+  const ringMat = useMemo(() => new THREE.MeshBasicMaterial({ color: '#b3122a', transparent: true, opacity: 0.85, toneMapped: false, side: THREE.DoubleSide }), [])
+  const chainMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#3a3a3e', roughness: 0.4, metalness: 0.85 }), [])
+
+  // fresh game: chained in the hall
+  useEffect(() => {
+    const R = rt.richa
+    const g = useGame.getState()
+    resetRescueDoors()
+    R.pos.set(HOME.x, 0, HOME.z)
+    R.yaw = 0
+    R.speed = 0
+    R.action = 'chained'
+    R.state = 'trapped'
+    R.fear = 0.6
+    if (g.rescue !== 'trapped') g.setRescue('trapped')
+    const A = ai.current
+    A.trail = []
+    A.ti = 0
+    A.freeT = -1
+    A.grabsLeft = g.settings.intensity === 'low' ? 1 : g.settings.intensity === 'extreme' ? 3 : 2
+
+    const offFree = bus.on('free-richa', () => freeHer())
+    const offPull = bus.on('pull-richa', () => pullFree())
+    return () => {
+      offFree()
+      offPull()
+    }
+  }, [])
+
+  function freeHer() {
+    const R = rt.richa
+    if (R.state !== 'trapped') return
+    const g = useGame.getState()
+    const A = ai.current
+    R.state = 'freeing'
+    g.setRescue('freed')
+    g.setHint(null)
+    rt.frozen = true
+    rt.keys.clear()
+    A.freeT = 0
+    // the seals shatter and the chains fall
+    audio.screech(0.6)
+    audio.slam({ x: R.pos.x, y: 2.5, z: R.pos.z })
+    rt.lightsFlicker = 1.6
+    rt.shake = 0.7
+    R.action = 'wake'
+    g.setObjective('Her chains are breaking…')
+    setTimeout(() => {
+      // the ghost answers: the hall's exit slams shut behind her
+      useGame.getState().setDoor('exit', false)
+      audio.slam({ x: 0, y: 1.5, z: -50 })
+      bus.emit('final-ghost', { x: 0, z: -48.6 })
+      audio.wail({ x: 0, y: 1.6, z: -48.6 }, 0.75)
+      rt.fear = 1
+    }, 1500)
+    setTimeout(() => {
+      const exit = doorById.exit, front = doorById.entrance
+      exit.locked = true
+      exit.exit = false
+      front.locked = false
+      front.exit = true
+      front.open = -1.6
+      useGame.getState().setDoor('entrance', true)
+      audio.creak({ x: 0, y: 1.6, z: 2 }, 0.6, 2.2)
+      R.state = 'following'
+      R.action = 'none'
+      A.trail = [{ x: R.pos.x, z: R.pos.z }]
+      A.ti = 0
+      A.grabT = 8 + Math.random() * 4
+      rt.frozen = false
+      const gg = useGame.getState()
+      gg.setObjective('Escape through the front door with Richa. Keep her close.')
+      gg.notify('RICHA IS FREE', 'The ghost sealed this hall. The front door just opened — run back through the corridor. Richa will follow you.')
+    }, 3000)
+  }
+
+  function grab() {
+    const R = rt.richa
+    const g = useGame.getState()
+    const A = ai.current
+    R.state = 'grabbed'
+    R.action = 'grabbed'
+    A.grabbedFor = 0
+    A.grabsLeft--
+    const away = new THREE.Vector3(R.pos.x - rt.player.x, 0, R.pos.z - rt.player.z).normalize()
+    bus.emit('ghost-hold', { x: R.pos.x + away.x * 0.55, z: R.pos.z + away.z * 0.55 })
+    rt.lightsFlicker = 1
+    rt.fear = 1
+    if (g.settings.jumpScares) audio.screech(0.55)
+    audio.scream({ x: R.pos.x, y: 1.5, z: R.pos.z }, 0.85)
+    g.setObjective('The ghost has Richa! Go back and pull her free.')
+    g.notify('SHE HAS RICHA', 'The ghost is dragging her away. Run back to her and pull her free (E, or tap her).')
+  }
+
+  function pullFree() {
+    const R = rt.richa
+    if (R.state !== 'grabbed') return
+    const A = ai.current
+    R.state = 'following'
+    R.action = 'none'
+    A.grabT = 14 + Math.random() * 8
+    bus.emit('ghost-release')
+    audio.wail({ x: rt.ghost.pos.x, y: 1.6, z: rt.ghost.pos.z }, 0.6)
+    rt.lightsFlicker = 0.8
+    rt.shake = 0.4
+    const g = useGame.getState()
+    g.setObjective('Escape through the front door with Richa. Keep her close.')
+    g.notify('YOU PULLED HER FREE', 'Keep running. The front door is at the start of the corridor.')
+    // restart the follow trail from here so she does not walk back to where she was taken
+    A.trail = [{ x: R.pos.x, z: R.pos.z }]
+    A.ti = 0
+  }
+
+  useFrame((state, dtRaw) => {
+    const dt = Math.min(dtRaw, 0.05)
+    const R = rt.richa
+    const A = ai.current
+    const g = useGame.getState()
+    const p = rt.player
+    const reading = !!g.panel || g.paused || g.mapOpen || g.settingsOpen || g.phase !== 'game'
+    const t = state.clock.elapsedTime
+
+    // ----- trapped: seals glow, she struggles and looks at you -----
+    if (R.state === 'trapped') {
+      const toP = Math.atan2(p.x - R.pos.x, p.z - R.pos.z)
+      R.yaw += Math.atan2(Math.sin(toP - R.yaw), Math.cos(toP - R.yaw)) * Math.min(1, dt * 0.8) * (roomAt(p.x, p.z) === 8 ? 1 : 0)
+      R.fear = 0.6
+    }
+
+    // ----- following the visitor along the path they walked -----
+    let moved = 0
+    if (R.state === 'following') {
+      const last = A.trail[A.trail.length - 1]
+      if (!last || Math.hypot(p.x - last.x, p.z - last.z) > 0.35) A.trail.push({ x: p.x, z: p.z })
+      if (A.trail.length > 400) {
+        A.trail.splice(0, 100)
+        A.ti = Math.max(0, A.ti - 100)
+      }
+      const dP = Math.hypot(p.x - R.pos.x, p.z - R.pos.z)
+      // fell far behind (the visitor was knocked out and woke elsewhere): catch up
+      if (dP > 14) {
+        const k = Math.max(0, A.trail.length - 6)
+        R.pos.set(A.trail[k].x, 0, A.trail[k].z)
+        A.ti = k
+      }
+      if (dP > 1.6 && !reading) {
+        while (A.ti < A.trail.length - 1 && Math.hypot(A.trail[A.ti].x - R.pos.x, A.trail[A.ti].z - R.pos.z) < 0.3) A.ti++
+        const tgt = A.ti < A.trail.length ? A.trail[A.ti] : { x: p.x, z: p.z }
+        const dx = tgt.x - R.pos.x, dz = tgt.z - R.pos.z
+        const d = Math.hypot(dx, dz) || 1
+        const speed = dP > 3.5 || rt.running ? 4.7 : 2.3
+        const step = Math.min(d, speed * dt)
+        const [cx, cz] = resolve(R.pos.x + (dx / d) * step, R.pos.z + (dz / d) * step, RADIUS, activeBoxes())
+        moved = Math.hypot(cx - R.pos.x, cz - R.pos.z)
+        R.pos.x = cx
+        R.pos.z = cz
+        const want = Math.atan2(dx, dz)
+        R.yaw += Math.atan2(Math.sin(want - R.yaw), Math.cos(want - R.yaw)) * Math.min(1, dt * 10)
+      } else if (dP <= 1.6) {
+        const want = Math.atan2(p.x - R.pos.x, p.z - R.pos.z)
+        R.yaw += Math.atan2(Math.sin(want - R.yaw), Math.cos(want - R.yaw)) * Math.min(1, dt * 4)
+      }
+      R.fear = Math.max(0.5, rt.fear)
+
+      // the ghost tries to take her back (only in the corridor, never while reading)
+      if (!reading && A.grabsLeft > 0 && roomAt(R.pos.x, R.pos.z) === 0 && R.pos.z < -4 && rt.ghost.state !== 'chasing') {
+        A.grabT -= dt
+        if (A.grabT <= 0) grab()
+      }
+    }
+
+    // ----- grabbed: dragged slowly back toward the dark -----
+    if (R.state === 'grabbed') {
+      A.grabbedFor += dt
+      const away = new THREE.Vector3(R.pos.x - p.x, 0, R.pos.z - p.z)
+      if (away.lengthSq() < 0.01) away.set(0, 0, -1)
+      away.normalize()
+      if (!reading) {
+        const [cx, cz] = resolve(R.pos.x + away.x * 0.4 * dt, R.pos.z + away.z * 0.4 * dt, RADIUS, activeBoxes())
+        moved = Math.hypot(cx - R.pos.x, cz - R.pos.z) * 0.2
+        R.pos.x = cx
+        R.pos.z = cz
+      }
+      rt.ghost.pos.set(R.pos.x + away.x * 0.55, 0, R.pos.z + away.z * 0.55)
+      const want = Math.atan2(p.x - R.pos.x, p.z - R.pos.z)
+      R.yaw += Math.atan2(Math.sin(want - R.yaw), Math.cos(want - R.yaw)) * Math.min(1, dt * 6)
+      R.fear = 1
+      // she keeps calling for help
+      if (Math.floor(A.grabbedFor / 4.5) !== Math.floor((A.grabbedFor - dt) / 4.5)) audio.scream({ x: R.pos.x, y: 1.5, z: R.pos.z }, 0.55)
+    }
+
+    R.speed += (moved / Math.max(dt, 1e-4) - R.speed) * Math.min(1, dt * 8)
+    body.current.position.set(R.pos.x, 0, R.pos.z)
+    body.current.rotation.y = R.yaw + Math.PI
+
+    // ----- seal ring and chains -----
+    const freeing = A.freeT >= 0
+    if (freeing) A.freeT += dt
+    const fade = freeing ? Math.max(0, 1 - A.freeT / 0.8) : 1
+    seal.current.visible = fade > 0
+    seal.current.rotation.y = t * 0.15
+    seal.current.scale.setScalar(1 + (freeing ? A.freeT * 1.5 : 0))
+    ringMat.opacity = (0.55 + Math.sin(t * 2.2) * 0.2) * fade
+    runeMats.forEach((m, i) => {
+      const broken = seals.includes(i + 1)
+      m.color.set(broken ? '#3a3f4a' : '#ff2a3a')
+      m.opacity = (broken ? 0.35 : 0.8 + Math.sin(t * 3 + i) * 0.15) * fade
+    })
+    chains.current.visible = !freeing || A.freeT < 0.35
+    glow.current.intensity = R.state === 'trapped' ? 2.2 + Math.sin(t * 2.2) * 0.8 : freeing ? Math.max(0, 6 * (1 - A.freeT)) : 0
+  })
+
+  return (
+    <group>
+      <group ref={body}>
+        <Avatar glb={glb} />
+      </group>
+      {/* ring of 7 seals on the floor around her */}
+      <group ref={seal} position={[HOME.x, 0.02, HOME.z]}>
+        <mesh rotation={[-Math.PI / 2, 0, 0]} material={ringMat}>
+          <ringGeometry args={[1.25, 1.33, 64]} />
+        </mesh>
+        <mesh rotation={[-Math.PI / 2, 0, 0]} material={ringMat}>
+          <ringGeometry args={[0.95, 0.98, 64]} />
+        </mesh>
+        {runeMats.map((m, i) => {
+          const a = (i / 7) * Math.PI * 2
+          return (
+            <group key={i} position={[Math.sin(a) * 1.14, 0.01, Math.cos(a) * 1.14]} rotation={[-Math.PI / 2, 0, -a]}>
+              <mesh material={m}>
+                <ringGeometry args={[0.08, 0.13, 3]} />
+              </mesh>
+              <mesh material={m} rotation={[0, 0, Math.PI]}>
+                <ringGeometry args={[0.04, 0.06, 4]} />
+              </mesh>
+            </group>
+          )
+        })}
+      </group>
+      {/* chains from her wrists to the ceiling */}
+      <group ref={chains} position={[HOME.x, 0, HOME.z]}>
+        {[-1, 1].map((sd) => (
+          <group key={sd}>
+            <mesh material={chainMat} position={[sd * 0.3, 2.95, 0]} rotation={[0, 0, sd * 0.2]}>
+              <cylinderGeometry args={[0.018, 0.018, 1.75, 6]} />
+            </mesh>
+            <mesh material={chainMat} position={[sd * 0.13, 2.1, 0]}>
+              <torusGeometry args={[0.045, 0.016, 6, 12]} />
+            </mesh>
+          </group>
+        ))}
+      </group>
+      <pointLight ref={glow} position={[HOME.x, 0.6, HOME.z]} color="#ff2236" intensity={2} distance={6} decay={1.8} />
+    </group>
+  )
+}

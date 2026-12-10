@@ -1,6 +1,6 @@
 # The Haunted Resume — Richa Kumari
 
-A playable, third-person survival-horror portfolio. Visitors control Richa inside a haunted mansion, open eight doors and recover eight "memories". Each memory is one section of her resume. A separate ghost watches, stalks and sometimes chases her. Professional Mode shows the same content as a plain, accessible page with no scares.
+A playable, first-person survival-horror portfolio. Richa Kumari is trapped in a haunted mansion, chained in the final hall behind 7 seals. The visitor explores the rooms; each one holds a section of her resume, and reading a memory in each of rooms 01–07 breaks one seal. With every seal broken, the visitor frees her, and she follows them back through the corridor to the front door while the ghost tries to drag her away. Professional Mode shows the same content as a plain, accessible page with no scares.
 
 ## Run it
 
@@ -31,7 +31,6 @@ The site is fully static: no server, no database, no API keys.
 | E / Enter | Open doors, examine objects |
 | F | Flashlight on/off |
 | M | Mansion map (click a room to walk there, or "Go now") |
-| V | Switch third-person / first-person |
 | Esc | Close panel, or pause |
 | Click the floor or an object | Walk there (and open it) |
 

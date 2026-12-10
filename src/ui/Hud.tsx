@@ -118,6 +118,7 @@ export function MapOverlay() {
 // ---------------- HUD ----------------
 export function Hud({ onPro }: { onPro: () => void }) {
   const room = useGame((s) => s.currentRoom)
+  const seals = useGame((s) => s.seals)
   const discovered = useGame((s) => s.discovered)
   const flash = useGame((s) => s.flashlight)
   const objective = useGame((s) => s.objective)
@@ -133,7 +134,7 @@ export function Hud({ onPro }: { onPro: () => void }) {
         <div className="hud-obj">{objective}</div>
         <div className="hud-stats">
           <span>
-            MEMORIES <b>{discovered.length}/8</b>
+            SEALS BROKEN <b>{seals.length}/7</b>
           </span>
           <span className={flash ? 'on' : 'off'}>FLASHLIGHT {flash ? 'ON' : 'OFF'}</span>
         </div>
@@ -160,7 +161,7 @@ export function Hud({ onPro }: { onPro: () => void }) {
           {!isTouch && <kbd>E</kbd>} {hint}
         </button>
       )}
-      {!isTouch && <div className="hud-keys">WASD move · drag mouse to look · double-click to lock mouse · SHIFT run · E interact · F flashlight · M map · V camera · ESC pause · click floor to walk</div>}
+      {!isTouch && <div className="hud-keys">WASD move · drag mouse to look · double-click to lock mouse · SHIFT run · E interact · F flashlight · M map · ESC pause · click floor to walk</div>}
     </div>
   )
 }

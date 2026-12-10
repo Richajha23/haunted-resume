@@ -188,7 +188,7 @@ export function Intro({ onEnter, onPro, onSettings }: { onEnter: () => void; onP
       <div className={'intro-avatar' + (avatarIn ? ' in' : '') + (reduced ? ' still' : '') + (profile.introPortrait ? '' : ' sil')}>
         <div className="beam" />
         {profile.introPortrait ? (
-          <img src={profile.introPortrait} alt="Richa Kumari, holding a flashlight in front of the haunted mansion" />
+          <img src={profile.introPortrait} alt="Richa Kumari in front of the haunted mansion" />
         ) : (
           <svg className="silhouette" viewBox="0 0 120 360" aria-label="Richa, seen from behind, walking toward the mansion">
             {/* placeholder figure: long dark hair, blazer, formal trousers, flashlight */}
@@ -216,7 +216,7 @@ export function Intro({ onEnter, onPro, onSettings }: { onEnter: () => void; onP
         <p className={'intro-role' + (nameIn ? ' in' : '')}>{profile.titleLine}</p>
         <div className={'intro-title' + (titleIn ? ' in' : '')}>
           <h2>THE HAUNTED RESUME</h2>
-          <p>Every door hides a story. Dare to discover mine?</p>
+          <p>She is trapped somewhere inside. Find her. Learn her story. Get her out.</p>
         </div>
         <div className={'intro-buttons' + (buttons ? ' in' : '')}>
           <button className="btn cine primary" onClick={onEnter} disabled={!buttons}>

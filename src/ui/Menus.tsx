@@ -59,7 +59,6 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
         <h4>Graphics</h4>
         <Choice k="graphics" label="Quality" options={[['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]} />
         <Slider k="brightness" label="Brightness" min={0.6} max={1.8} step={0.05} />
-        <Toggle k="firstPerson" label="First-person camera" hint="(V)" />
         <Toggle k="reducedMotion" label="Reduced motion" hint="no shake, calmer intro" />
         <h4>Horror</h4>
         <Choice
@@ -153,9 +152,9 @@ export function GuideCard() {
     <div className="overlay guide-overlay">
       <div className="guide" role="dialog" aria-modal="true" aria-label="How this portfolio works">
         <h2>How this portfolio works</h2>
-        <p>You are Richa, trapped in a haunted mansion. Open the doors along the corridor — <b>every room holds one part of her resume</b>. Walk up to anything that glows and press <kbd>E</kbd> (or click / tap it) to read it.</p>
+        <p><b>Richa Kumari is trapped in this mansion</b>, chained in the final hall behind 7 seals. Each room along the corridor holds one part of her resume. <b>Read a glowing memory in each room (01–07) to break a seal</b>, then free her and lead her out through the front door. The ghost will try to take her back.</p>
         <RoomGuide />
-        <p className="small">Move: WASD or arrows (joystick on phones) · Look: drag the mouse · Run: Shift · Flashlight: F · Map: M (jump straight to any room) · Pause: Esc. The ghost never attacks while you are reading.</p>
+        <p className="small">Move: WASD or arrows (joystick on phones) · Look: drag the mouse · Run: Shift · Flashlight: F · Map: M (jump straight to any room) · Pause: Esc. Walk up to anything that glows and press E (or click / tap it). The ghost never attacks while you are reading.</p>
         <div className="btn-row center">
           <button className="btn primary" autoFocus onClick={close}>
             Start exploring

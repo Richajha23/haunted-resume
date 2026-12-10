@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 
 // Per-frame mutable game data. Kept outside React state so 60fps updates never re-render.
-export type AvatarAction = 'none' | 'door' | 'fear' | 'lookback' | 'wake' | 'pickup' | 'listen'
+export type AvatarAction = 'none' | 'door' | 'fear' | 'lookback' | 'wake' | 'pickup' | 'listen' | 'chained' | 'grabbed'
 
 export const rt = {
   player: new THREE.Vector3(0, 0, 0.5),
@@ -31,6 +31,15 @@ export const rt = {
   frozen: false,
   time: 0,
   introCam: false,
+  /** Richa, the trapped girl the visitor rescues. Her 3D model reads these values, not the player's. */
+  richa: {
+    pos: new THREE.Vector3(0, 0, -44.2),
+    yaw: 0,
+    speed: 0,
+    action: 'chained' as AvatarAction,
+    fear: 0.6,
+    state: 'trapped' as 'trapped' | 'freeing' | 'following' | 'grabbed' | 'escaped',
+  },
 }
 
 type Handler = (data?: any) => void
