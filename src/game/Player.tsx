@@ -6,6 +6,7 @@ import { activeBoxes, resolve, rayDist } from './collision'
 import { doors, doorById, items, roomAt, roomDefs, START, DoorDef, Item, CORRIDOR_H, ROOM_H } from './layout'
 import { audio } from './audio'
 import { Avatar, avatarRefs } from './Avatar'
+import { showHint } from './hints'
 import { useGame } from '../state/store'
 import { rooms } from '../data/resume'
 
@@ -81,7 +82,9 @@ export function interact(t: Target = focus) {
 }
 
 /** leave the mansion, but never without Richa */
-function tryEscape() {
+let lastNag = 0
+let escaping = false
+function tryEscape(quiet = false) {
   const g = useGame.getState()
   const R = rt.richa
   if (R.state === 'trapped' || R.state === 'freeing') {
@@ -93,9 +96,13 @@ function tryEscape() {
     return
   }
   if (Math.hypot(R.pos.x - rt.player.x, R.pos.z - rt.player.z) > 4.5) {
-    g.notify('WAIT FOR RICHA', 'She is falling behind. Stay close so she can follow you.')
+    if (!quiet || rt.time - lastNag > 6) {
+      lastNag = rt.time
+      g.notify('WAIT FOR RICHA', 'She is falling behind. Wait here a moment so she can catch up, then go through the door together.')
+    }
     return
   }
+  escaping = true
   bus.emit('escape')
 }
 
@@ -169,6 +176,7 @@ function useKeyboard() {
       }
       if (k === 'shift') rt.runHeld = true
       if (k === 'e' || k === 'enter') interact()
+      if (k === 'h') showHint()
       if (k === 'v') g.setSetting('firstPerson', !g.settings.firstPerson)
       if (k === 'f') {
         g.toggleFlashlight()
@@ -314,6 +322,7 @@ export function Player() {
     rt.checkpoint = { x: START.x, z: START.z, yaw: START.yaw }
     rt.time = 0
     queue = []
+    escaping = false
     const g = useGame.getState()
     const fresh = g.discovered.length === 0 && !g.flashlight
     if (fresh) {
@@ -430,6 +439,10 @@ export function Player() {
 
     me.current.position.set(p.x, 0, p.z)
     me.current.rotation.y = rt.playerYaw
+
+    // ----- walking out of the open front door with Richa wins the game -----
+    const front = doorById.entrance
+    if (!escaping && front.exit && !front.locked && !rt.frozen && p.z > front.center[1] - 0.9 && Math.abs(p.x - front.center[0]) < 1.3) tryEscape(true)
 
     // ----- room tracking -----
     const room = roomAt(p.x, p.z)

@@ -1,3 +1,4 @@
+import { showHint } from '../game/hints'
 import { useEffect, useRef, useState } from 'react'
 import { useGame, isTouch } from '../state/store'
 import { rooms } from '../data/resume'
@@ -116,7 +117,35 @@ export function MapOverlay() {
 }
 
 // ---------------- HUD ----------------
+/** a hint pops up by itself when the visitor has made no progress for a while */
+function useAutoHint() {
+  useEffect(() => {
+    let idle = 0
+    let key = ''
+    let wait = 50
+    const id = setInterval(() => {
+      const g = useGame.getState()
+      if (g.phase !== 'game' || g.paused || g.panel || g.mapOpen || g.settingsOpen) return
+      const k = `${g.seals.length}|${rt.richa.state}`
+      if (k !== key) {
+        key = k
+        idle = 0
+        wait = 50
+        return
+      }
+      idle++
+      if (idle >= wait) {
+        idle = 0
+        wait = 70
+        showHint()
+      }
+    }, 1000)
+    return () => clearInterval(id)
+  }, [])
+}
+
 export function Hud({ onPro }: { onPro: () => void }) {
+  useAutoHint()
   const room = useGame((s) => s.currentRoom)
   const seals = useGame((s) => s.seals)
   const discovered = useGame((s) => s.discovered)
@@ -143,6 +172,9 @@ export function Hud({ onPro }: { onPro: () => void }) {
         <button className="icon-btn" aria-label={sound ? 'Mute sound' : 'Unmute sound'} onClick={() => g().setSetting('sound', !sound)}>
           {sound ? '🔊' : '🔇'}
         </button>
+        <button className="icon-btn hint-btn" aria-label="Show a hint" onClick={showHint}>
+          HINT
+        </button>
         <button className="icon-btn" aria-label="Map" onClick={() => g().setMapOpen(true)}>
           MAP
         </button>
@@ -161,7 +193,7 @@ export function Hud({ onPro }: { onPro: () => void }) {
           {!isTouch && <kbd>E</kbd>} {hint}
         </button>
       )}
-      {!isTouch && <div className="hud-keys">WASD move · drag mouse to look · double-click to lock mouse · SHIFT run · E interact · F flashlight · M map · V camera · ESC pause · click floor to walk</div>}
+      {!isTouch && <div className="hud-keys">WASD move · drag mouse to look · double-click to lock mouse · SHIFT run · E interact · F flashlight · H hint · M map · V camera · ESC pause · click floor to walk</div>}
     </div>
   )
 }

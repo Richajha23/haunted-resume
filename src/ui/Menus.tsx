@@ -153,9 +153,9 @@ export function GuideCard() {
     <div className="overlay guide-overlay">
       <div className="guide" role="dialog" aria-modal="true" aria-label="How this portfolio works">
         <h2>How this portfolio works</h2>
-        <p><b>Richa Kumari is trapped in this mansion</b>, chained in the final hall behind 7 seals. Each room along the corridor holds one part of her resume. <b>Read a glowing memory in each room (01–07) to break a seal</b>, then free her and lead her out through the front door. The ghost will try to take her back.</p>
+        <p><b>Richa Kumari is trapped in this mansion</b>, chained in the final hall behind 7 seals. Each room along the corridor holds one part of her resume. <b>Read a glowing memory in each room (01–07) to break a seal</b>, then free her and walk her out through the front door. The ghost will try to take her back.</p>
         <RoomGuide />
-        <p className="small">Move: WASD or arrows (joystick on phones) · Look: drag the mouse · Run: Shift · Flashlight: F · Map: M (jump straight to any room) · Pause: Esc. Walk up to anything that glows and press E (or click / tap it). The ghost never attacks while you are reading.</p>
+        <p className="small">Move: WASD or arrows (joystick on phones) · Look: drag the mouse · Run: Shift · Flashlight: F · Map: M (jump straight to any room) · Stuck? Press H or the HINT button · Pause: Esc. Walk up to anything that glows and press E (or click / tap it). The ghost never attacks while you are reading.</p>
         <div className="btn-row center">
           <button className="btn primary" autoFocus onClick={close}>
             Start exploring

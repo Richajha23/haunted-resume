@@ -461,3 +461,7 @@ kbd { color: #fff; border-color: rgba(255,255,255,0.4); }
 @media (max-width: 520px) { .seg button { padding: 7px 10px; font-size: 0.82rem; } .settings .row > .seg { margin-left: auto; } }
 .settings .row:not(:has(.seg)) { flex-wrap: nowrap; }
 .settings .row input[type="range"] { max-width: 45%; flex-shrink: 1; }
+
+/* hint button: a little brighter than the others so people find it */
+.icon-btn.hint-btn { color: #ffd27a; border-color: rgba(255, 210, 122, 0.55); letter-spacing: 0.08em; }
+.icon-btn.hint-btn:hover { background: rgba(255, 210, 122, 0.12); }
