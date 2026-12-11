@@ -1,5 +1,7 @@
 # The Haunted Resume — Richa Kumari
 
+**▶ Play it live: [haunted-resume.vercel.app](https://haunted-resume.vercel.app)**
+
 A playable survival-horror portfolio (third-person, with a first-person option on V). Richa Kumari is trapped in a haunted mansion, chained in the final hall behind 7 seals. The visitor explores the rooms; each one holds a section of her resume, and reading a memory in each of rooms 01–07 breaks one seal. With every seal broken, the visitor frees her, and she follows them back through the corridor to the front door while the ghost tries to drag her away. The ghost flies through the hallway and around the rooms, and a colony of bats roosts in the Secret Basement. Professional Mode shows the same content as a plain, accessible page with no scares.
 
 ## Run it
