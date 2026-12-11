@@ -31,6 +31,11 @@ export function ProMode({ onHorror }: { onHorror: () => void }) {
             </a>
           ))}
         </nav>
+        <div className="pro-social" aria-label="Profiles">
+          <a href={profile.links.linkedin} target="_blank" rel="noopener noreferrer">LinkedIn</a>
+          <a href={profile.links.github} target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a href={profile.links.leetcode} target="_blank" rel="noopener noreferrer">LeetCode</a>
+        </div>
         <button className="btn dark" onClick={onHorror}>
           Enter horror mode
         </button>
@@ -44,8 +49,8 @@ export function ProMode({ onHorror }: { onHorror: () => void }) {
             <p className="pro-lede">Flutter, Kotlin Android, FastAPI, Firebase and AI / LLM automations. Seeking a full-time Software Engineer / Mobile App Developer role.</p>
             <ContactLinks compact />
           </div>
-          {profile.photoCutout ? (
-            <img className="pro-photo" src={profile.photoCutout} alt="Richa Kumari" />
+          {profile.proPhoto ? (
+            <img className="pro-headshot" src={profile.proPhoto} alt="Richa Kumari" />
           ) : (
             <div className="pro-monogram" aria-hidden="true">
               RK

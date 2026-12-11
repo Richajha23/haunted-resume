@@ -18,6 +18,8 @@ export const profile = {
   // Photos of Richa. Left empty on purpose until she supplies the one she wants.
   // Put a transparent PNG in /public/avatar/ and set the path here, e.g. '/avatar/richa.png'.
   photoCutout: '/avatar/richa-suit.png',
+  // Head-and-shoulders photo used in Professional Mode and the mirror (the big full-length one is only for the intro).
+  proPhoto: '/avatar/richa-photo.jpg',
   // Image for the cinematic intro (full-length, blazer / shirt / formal trousers). Empty = silhouette.
   introPortrait: '/avatar/richa-suit.png',
 }

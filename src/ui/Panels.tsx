@@ -8,9 +8,9 @@ function body(room: number, item: string) {
     return item === 'mirror' ? (
       <>
         <p className="lead">The glass shows a girl holding a flashlight. For a moment, something pale stands behind her.</p>
-        {profile.photoCutout && (
+        {profile.proPhoto && (
           <div className="mirror-photo">
-            <img src={profile.photoCutout} alt="Richa Kumari" />
+            <img src={profile.proPhoto} alt="Richa Kumari" />
           </div>
         )}
         <p className="lead">

@@ -154,13 +154,13 @@ export function ContactLinks({ compact = false }: { compact?: boolean }) {
       <a className="btn" href={`mailto:${profile.email}`}>
         Email Me
       </a>
-      <a className="btn" href={profile.links.linkedin} target="_blank" rel="noopener">
+      <a className="btn" href={profile.links.linkedin} target="_blank" rel="noopener noreferrer">
         LinkedIn
       </a>
-      <a className="btn" href={profile.links.github} target="_blank" rel="noopener">
+      <a className="btn" href={profile.links.github} target="_blank" rel="noopener noreferrer">
         GitHub
       </a>
-      <a className="btn" href={profile.links.leetcode} target="_blank" rel="noopener">
+      <a className="btn" href={profile.links.leetcode} target="_blank" rel="noopener noreferrer">
         LeetCode
       </a>
       <a className="btn" href={profile.resumePdf} download="Richa_Kumari_Resume.pdf">

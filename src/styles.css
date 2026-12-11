@@ -467,3 +467,13 @@ kbd { color: #fff; border-color: rgba(255,255,255,0.4); }
 /* hint button: a little brighter than the others so people find it */
 .icon-btn.hint-btn { color: #ffd27a; border-color: rgba(255, 210, 122, 0.55); letter-spacing: 0.08em; }
 .icon-btn.hint-btn:hover { background: rgba(255, 210, 122, 0.12); }
+
+/* Professional Mode: head-and-shoulders photo (the full-length one stays in the intro) */
+.pro-headshot { width: 240px; height: 300px; object-fit: cover; object-position: 50% 22%; border-radius: 18px; justify-self: center; box-shadow: 0 0 0 1px rgba(255,255,255,0.1), 0 24px 60px rgba(244,63,94,0.25); background: #fff; }
+@media (max-width: 720px) { .pro-headshot { width: 170px; height: 212px; } }
+/* profile links in the header bar, always one click away */
+.pro-social { display: flex; gap: 8px; }
+.pro-social a { text-decoration: none; font-size: 0.85rem; font-weight: 600; color: #ece8f1; border: 1px solid rgba(255,255,255,0.18); border-radius: 999px; padding: 5px 12px; }
+.pro-social a:hover { border-color: #f43f5e; color: #fff; }
+.mirror-photo { background: #fff; align-items: stretch; }
+.mirror-photo img { height: 100%; width: 100%; object-fit: cover; object-position: 50% 20%; }
