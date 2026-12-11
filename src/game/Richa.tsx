@@ -112,7 +112,7 @@ export function Richa() {
       R.action = 'none'
       A.trail = [{ x: R.pos.x, z: R.pos.z }]
       A.ti = 0
-      A.grabT = 8 + Math.random() * 4
+      A.grabT = 4 + Math.random() * 2
       rt.frozen = false
       const gg = useGame.getState()
       gg.setObjective('Escape through the front door with Richa. Keep her close.')

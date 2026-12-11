@@ -442,7 +442,7 @@ export function Player() {
 
     // ----- walking out of the open front door with Richa wins the game -----
     const front = doorById.entrance
-    if (!escaping && front.exit && !front.locked && !rt.frozen && p.z > front.center[1] - 0.9 && Math.abs(p.x - front.center[0]) < 1.3) tryEscape(true)
+    if (!escaping && front.exit && !front.locked && !rt.frozen && p.z > front.center[1] - 1.0 && Math.abs(p.x - front.center[0]) < 2.4) tryEscape(true)
 
     // ----- room tracking -----
     const room = roomAt(p.x, p.z)
