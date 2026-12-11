@@ -30,7 +30,7 @@ The site is fully static: no server, no database, no API keys.
 | Shift | Run |
 | E / Enter | Open doors, examine objects |
 | F | Flashlight on/off |
-| M | Mansion map (click a room to walk there, or "Go now") |
+| M | Mansion map (click a room and your character walks there) |
 | Esc | Close panel, or pause |
 | Click the floor or an object | Walk there (and open it) |
 

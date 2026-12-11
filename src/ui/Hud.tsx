@@ -69,26 +69,16 @@ export function MapOverlay() {
   const discovered = useGame((s) => s.discovered)
   if (!open) return null
   const pick = (room: number) => {
-    // quick travel for recruiters: walk there automatically
+    // your character walks there on their own, through the corridor; there is no instant jump
     const it = items.find((i) => i.room === room)!
     setOpen(false)
     travelTo(it.pos[0] + (it.pos[0] < -2 ? 1 : it.pos[0] > 2 ? -1 : 0) * 0.8, it.pos[2] + (room === 8 ? 1.2 : 0.8))
-  }
-  const teleport = (room: number) => {
-    const r = roomDefs.find((x) => x.id === room)!
-    const d = doors.find((x) => x.id === r.door)!
-    useGame.getState().setDoor(d.id, true)
-    rt.doorAngle[d.id] = 1
-    const x = d.id === 'd8' ? 0 : d.center[0] < 0 ? -3.2 : 3.2
-    const z = d.id === 'd8' ? -39.4 : d.center[1]
-    rt.teleport = { x, z, yaw: d.id === 'd8' ? 0 : d.center[0] < 0 ? Math.PI / 2 : -Math.PI / 2 }
-    setOpen(false)
   }
   return (
     <div className="overlay map-overlay" onClick={() => setOpen(false)}>
       <div className="map-card" onClick={(e) => e.stopPropagation()}>
         <h2>Mansion Map</h2>
-        <p className="small">Click a room to walk there. Use “Go now” to jump straight in.</p>
+        <p className="small">Click a room (or “Walk there”) and your character walks to it through the corridor. Press any movement key to stop.</p>
         <div className="map-wrap">
           <MapSvg big onPick={pick} />
           <ul className="room-list">
@@ -101,8 +91,8 @@ export function MapOverlay() {
                   {r.name}
                   <em>{r.section}</em>
                 </span>
-                <button className="btn tiny" onClick={() => teleport(r.id)}>
-                  Go now
+                <button className="btn tiny" onClick={() => pick(r.id)}>
+                  Walk there
                 </button>
               </li>
             ))}
