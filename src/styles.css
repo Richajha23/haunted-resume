@@ -107,7 +107,9 @@ kbd { font-family: 'JetBrains Mono', monospace; font-size: 0.75em; border: 1px s
 .hud-stats { display: flex; gap: 16px; font-size: 0.85rem; margin-top: 8px; letter-spacing: 0.1em; opacity: 0.85; }
 .hud-stats b { color: var(--crimson); }
 .hud-stats .off { color: #777; }
-.hud-tr { position: absolute; top: 14px; right: 16px; display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; max-width: 360px; }
+.hud-tr { position: absolute; top: 14px; right: 16px; display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; align-items: flex-start; max-width: 470px; }
+/* buttons keep their own height; they never stretch to the mini-map beside them */
+.hud-tr .icon-btn { align-self: flex-start; white-space: nowrap; }
 .icon-btn { background: rgba(5, 5, 5, 0.6); color: var(--ivory); border: 1px solid rgba(216, 207, 196, 0.25); padding: 7px 10px; font-family: var(--type); font-size: 0.75rem; letter-spacing: 0.08em; }
 .icon-btn:hover { border-color: var(--crimson); }
 .mini { width: 132px; height: 160px; background: rgba(5, 5, 5, 0.55); border: 1px solid rgba(216, 207, 196, 0.2); padding: 4px; }

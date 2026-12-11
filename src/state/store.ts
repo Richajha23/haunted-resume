@@ -86,6 +86,8 @@ type State = {
 }
 
 let noticeId = 1
+let pendingNotice: { text: string; sub: string } | null = null
+
 export const START_OBJECTIVE = 'Find Richa. Read a memory in each room to break the 7 seals.'
 
 export const useGame = create<State>()(
@@ -125,10 +127,11 @@ export const useGame = create<State>()(
         if (sl.includes(room)) return
         const next = [...sl, room].sort((a, b) => a - b)
         set({ seals: next })
-        get().notify(
-          next.length === 7 ? 'THE LAST SEAL IS BROKEN' : 'A SEAL IS BROKEN',
-          next.length === 7 ? 'Go to the final hall and free Richa.' : `${next.length} / 7 seals broken. Richa is a little closer to free.`,
-        )
+        const text = next.length === 7 ? 'THE LAST SEAL IS BROKEN' : 'A SEAL IS BROKEN'
+        const sub = next.length === 7 ? 'Go to the big door at the end of the corridor and free Richa.' : `${next.length} / 7 seals broken. Richa is a little closer to free.`
+        // while a memory is open the message would be hidden behind it, so it waits until the memory is closed
+        if (get().panel) pendingNotice = { text, sub }
+        else get().notify(text, sub)
       },
       setRescue: (r) => set({ rescue: r }),
       setDoor: (id, open) => set({ doors: { ...get().doors, [id]: open } }),
@@ -136,7 +139,14 @@ export const useGame = create<State>()(
         set({ panel: { room, item } })
         get().breakSeal(room)
       },
-      closePanel: () => set({ panel: null }),
+      closePanel: () => {
+        set({ panel: null })
+        if (pendingNotice) {
+          const n = pendingNotice
+          pendingNotice = null
+          setTimeout(() => get().notify(n.text, n.sub), 250)
+        }
+      },
       setPaused: (v) => set({ paused: v }),
       setMapOpen: (v) => set({ mapOpen: v }),
       setSettingsOpen: (v) => set({ settingsOpen: v }),
