@@ -54,7 +54,7 @@ src/game/audio.ts       ← all sound, synthesised live with the Web Audio API
 src/game/textures.ts    ← procedurally painted textures
 src/ui/                 ← intro, HUD, panels, menus, settings, Professional Mode, ending
 public/resume/          ← the resume PDF used by View / Download / Print
-public/avatar/          ← Richa's photo with the background removed
+public/avatar/          ← Richa's headshot (Professional Mode)
 public/models/          ← drop richa.glb here (see below)
 public/audio/, public/textures/ ← optional recorded sounds / PBR textures
 ```
@@ -99,7 +99,7 @@ Keep each file under ~10–15 MB (compress textures to 1–2k, or run `npx gltf-
 
 ## Replacing the intro portrait
 
-`profile.introPortrait` in `src/data/resume.ts` points at `public/avatar/richa-suit.png` (her real photo). To use an AI-styled portrait instead (same face and outfit, holding a flashlight), save it as a transparent PNG in `public/avatar/` and change that path.
+`profile.introPortrait` in `src/data/resume.ts` is empty, so the intro shows a silhouette. To show a portrait, save it as a transparent PNG in `public/avatar/` and set that path.
 
 ## Privacy
 
