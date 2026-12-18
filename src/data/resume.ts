@@ -20,7 +20,7 @@ export const profile = {
   photoCutout: '',
   // Head-and-shoulders photo used in Professional Mode and the mirror (the big full-length one is only for the intro).
   proPhoto: '/avatar/richa-photo.jpg',
-  // Image for the cinematic intro (full-length, blazer / shirt / formal trousers). Empty = silhouette.
+  // Image for the cinematic intro (full-length, blazer / shirt / formal trousers). Empty = nothing is shown.
   introPortrait: '',
 }
 

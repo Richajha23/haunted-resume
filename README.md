@@ -99,7 +99,7 @@ Keep each file under ~10–15 MB (compress textures to 1–2k, or run `npx gltf-
 
 ## Replacing the intro portrait
 
-`profile.introPortrait` in `src/data/resume.ts` is empty, so the intro shows a silhouette. To show a portrait, save it as a transparent PNG in `public/avatar/` and set that path.
+`profile.introPortrait` in `src/data/resume.ts` is empty, so the intro shows no figure. To show a portrait, save it as a transparent PNG in `public/avatar/` and set that path.
 
 ## Privacy
 

@@ -293,9 +293,6 @@ kbd { font-family: 'JetBrains Mono', monospace; font-size: 0.75em; border: 1px s
 @keyframes drift { from { transform: translateX(-40px); } to { transform: translateX(40px); } }
 @keyframes bats { from { transform: translate(-200px, 20px); } to { transform: translate(400px, -60px); } }
 @keyframes ghostWin { 0%, 100% { opacity: 0; } 30%, 70% { opacity: 0.95; } }
-.intro-avatar.sil { height: 46vh; bottom: 1vh; }
-.intro-avatar .silhouette { height: 100%; display: block; filter: drop-shadow(0 0 10px rgba(155,175,201,0.35)) drop-shadow(0 0 22px rgba(220,20,60,0.35)); }
-.intro-avatar.sil .beam { left: 80%; top: 54%; transform: rotate(-12deg); }
 
 .room-guide { margin: 10px 0 14px; padding-left: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 4px 16px; text-align: left; font-family: var(--sans); font-size: 0.92rem; }
 .room-guide em { font-style: normal; color: #cfd9e6; }

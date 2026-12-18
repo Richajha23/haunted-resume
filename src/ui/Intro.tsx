@@ -226,24 +226,12 @@ export function Intro({ onEnter, onPro, onSettings }: { onEnter: () => void; onP
       </div>
       <canvas ref={back} className="intro-canvas" />
       <div className={'intro-ghost' + (ghostPass && !skipped ? ' pass' : '')} />
-      <div className={'intro-avatar' + (avatarIn ? ' in' : '') + (reduced ? ' still' : '') + (profile.introPortrait ? '' : ' sil')}>
-        <div className="beam" />
-        {profile.introPortrait ? (
+      {profile.introPortrait && (
+        <div className={'intro-avatar' + (avatarIn ? ' in' : '') + (reduced ? ' still' : '')}>
+          <div className="beam" />
           <img src={profile.introPortrait} alt="Richa Kumari in front of the haunted mansion" />
-        ) : (
-          <svg className="silhouette" viewBox="0 0 120 360" aria-label="Richa, seen from behind, walking toward the mansion">
-            {/* placeholder figure: long dark hair, blazer, formal trousers, flashlight */}
-            <path d="M60 8 C44 8 38 22 39 36 C40 52 36 70 34 84 L86 84 C84 70 80 52 81 36 C82 22 76 8 60 8Z" fill="#0b0807" />
-            <path d="M34 80 C26 84 22 96 20 120 L16 190 L28 192 L34 130 L36 200 L84 200 L86 130 L92 192 L104 190 L100 120 C98 96 94 84 86 80 Z" fill="#141a2c" />
-            <path d="M52 82 L60 104 L68 82 Z" fill="#e9edf2" />
-            <path d="M38 200 L36 340 L56 340 L60 220 L64 340 L84 340 L82 200 Z" fill="#17171b" />
-            <rect x="34" y="338" width="24" height="9" rx="3" fill="#050505" />
-            <rect x="62" y="338" width="24" height="9" rx="3" fill="#050505" />
-            <rect x="96" y="186" width="7" height="26" rx="2" fill="#2b2b2e" />
-            <circle cx="99.5" cy="212" r="4" fill="#fff2c8" />
-          </svg>
-        )}
-      </div>
+        </div>
+      )}
       <canvas ref={front} className={"intro-canvas front" + (buttons ? " dim" : "")} />
       <div className="intro-text">
         <h1 className={'blood-name' + (nameIn ? ' in' : '') + (blood ? '' : ' no-blood')} aria-label={profile.name}>
