@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { Suspense, useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { items, Item } from './layout'
+import { items, Item, roomDefs, roomAt } from './layout'
 import { rt, bus } from './runtime'
 import { textTex, softDot, rugTex, worldBox } from './textures'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -11,6 +11,8 @@ import { Candle, MirrorGlass, paintingTex } from './Decor'
 import { pbr } from './pbr'
 import { RoundedBox, useGLTF } from '@react-three/drei'
 import { audio } from './audio'
+import { haunt } from './Spirits'
+import { RockingChair } from './Furniture'
 import { useGame } from '../state/store'
 import { skills, experience, projects, achievements, education } from '../data/resume'
 
@@ -51,6 +53,8 @@ function Room1() {
   useEffect(
     () =>
       bus.on('mirror', () => {
+        // where there is a real reflection, someone real is standing in it (Spirits.tsx)
+        if (haunt(Math.random() < 0.7 ? 'girl' : 'widow', 'mirror')) return
         ghostMat.opacity = 0.55
         audio.whisper({ x: -5.5, y: 1.4, z: -9.7 }, 0.6)
         setTimeout(() => (ghostMat.opacity = 0), 650)
@@ -106,7 +110,7 @@ function Room1() {
         </mesh>
       </group>
       <Prop name="GothicCabinet_01" pos={[-3.2, 0, -9.35]} scale={0.9} />
-      <Prop name="Rockingchair_01" pos={[-7.9, 0, -8.6]} rot={[0, 0.9, 0]} />
+      <RockingChair id="bedroom" />
       <mesh rotation={[-Math.PI / 2, 0, 0.12]} position={[-5.4, 0.006, -6.2]} receiveShadow>
         <planeGeometry args={[2.2, 3.6]} />
         <meshStandardMaterial map={rugTex()} roughness={1} />
@@ -324,7 +328,6 @@ function Room3() {
 // ---------------- ROOM 4: The Secret Basement ----------------
 function Room4() {
   const red = useRef(6)
-  const shadow = useRef<THREE.Mesh>(null!)
   const st = useRef({ next: 6, show: 0 })
   useFrame((s, dt) => {
     const t = s.clock.elapsedTime
@@ -333,12 +336,8 @@ function Room4() {
     if (useGame.getState().currentRoom === 4 && !useGame.getState().panel) S.next -= dt
     if (S.next <= 0) {
       S.next = 9 + Math.random() * 12
-      S.show = 1.1
       audio.whisper({ x: 6.6, y: 1.5, z: -17.8 }, 0.35)
     }
-    S.show = Math.max(0, S.show - dt)
-    shadow.current.visible = S.show > 0
-    shadow.current.position.x = 6.6 + (1.1 - S.show) * 0.6
   })
   const p = Object.fromEntries(projects.map((x) => [x.id, x]))
   return (
@@ -351,11 +350,6 @@ function Room4() {
       <Screen id="rayzokart" title={p.rayzokart.name} lines={[p.rayzokart.tagline, p.rayzokart.stack.join(' · '), '[ BOOT — PRESS E ]']} pos={[4.4, 1.45, -17.75]} rotY={0} color="#ff4a5c" />
       <Screen id="voting" title={p.voting.name.toUpperCase()} lines={[p.voting.tagline, p.voting.stack.join(' · '), '[ BOOT — PRESS E ]']} pos={[6.6, 1.45, -17.75]} rotY={0} color="#ff4a5c" />
       <Screen id="calculator" title={p.calculator.name.toUpperCase()} lines={[p.calculator.tagline, p.calculator.stack.join(' · '), '[ BOOT — PRESS E ]']} pos={[8.75, 1.45, -14]} rotY={-Math.PI / 2} color="#ff4a5c" />
-      {/* ghostly silhouette that passes behind the monitors */}
-      <mesh ref={shadow} position={[6.6, 1.55, -17.86]} visible={false}>
-        <planeGeometry args={[0.45, 1.5]} />
-        <meshBasicMaterial color="#000000" transparent opacity={0.85} />
-      </mesh>
       {/* cables */}
       {[0, 1, 2, 3].map((i) => (
         <mesh key={i} position={[3 + i * 1.3, 0.03, -16.5 + (i % 2) * 0.6]} rotation={[0, 0.3 * i, Math.PI / 2]}>
@@ -780,17 +774,27 @@ function Room8() {
   )
 }
 
+/** a room nobody can see into costs nothing: hidden while its door is shut and no one is inside */
+function Unseen({ id, children }: { id: number; children: React.ReactNode }) {
+  const g = useRef<THREE.Group>(null!)
+  const t = useRef(0)
+  useFrame((_, dt) => {
+    // drawn during loading and a moment after, so its textures and shaders are ready before the door opens
+    if (useGame.getState().loaded) t.current += dt
+    const door = roomDefs.find((r) => r.id === id)!.door
+    g.current.visible = t.current < 1 || (rt.doorAngle[door] ?? 0) > 0.001 || roomAt(rt.player.x, rt.player.z) === id || roomAt(rt.camPos.x, rt.camPos.z) === id
+  })
+  return <group ref={g}>{children}</group>
+}
+
 export function Rooms() {
   return (
     <group>
-      <Room1 />
-      <Room2 />
-      <Room3 />
-      <Room4 />
-      <Room5 />
-      <Room6 />
-      <Room7 />
-      <Room8 />
+      {[Room1, Room2, Room3, Room4, Room5, Room6, Room7, Room8].map((R, i) => (
+        <Unseen key={i} id={i + 1}>
+          <R />
+        </Unseen>
+      ))}
     </group>
   )
 }

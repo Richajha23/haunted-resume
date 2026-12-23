@@ -7,14 +7,16 @@ import { BlendFunction } from 'postprocessing'
 import { Mansion } from './Mansion'
 import { Doors } from './Doors'
 import { Rooms } from './Rooms'
-import { Player, walkPath } from './Player'
+import { Player } from './Player'
 import { Ghost } from './Ghost'
 import { Richa } from './Richa'
+import { Spirits, haunt, spiritMind } from './Spirits'
+import { Escape } from './Escape'
 import { Bats } from './Bats'
 import { LightPool } from './lights'
 import { DecorClock, Mist } from './Decor'
 import { preloadCast } from './Characters'
-import { doors, doorById } from './layout'
+import { roomAt, roomDefs } from './layout'
 import { rt, bus } from './runtime'
 import { softDot } from './textures'
 import { audio } from './audio'
@@ -56,50 +58,6 @@ function Dust({ count }: { count: number }) {
   return <points ref={ref} geometry={geo} material={mat} />
 }
 
-function EscapeSequence() {
-  useEffect(
-    () =>
-      bus.on('escape', () => {
-        const g = useGame.getState()
-        if (rt.frozen) return
-        bus.emit('escape-start')
-        rt.frozen = true
-        rt.keys.clear()
-        g.setHint(null)
-        // leave through whichever door is open: the hall's exit, or the front door after the rescue
-        const door = doors.find((d) => d.exit && !d.locked) ?? doorById.exit
-        const out = door.id === 'entrance' ? 1 : -1
-        const dz = door.center[1]
-        g.setDoor(door.id, true)
-        audio.creak({ x: 0, y: 1.6, z: dz }, 0.9, 2.6)
-        g.setObjective('Run into the moonlight with Richa.')
-        setTimeout(() => {
-          bus.emit('final-ghost', { x: rt.player.x * 0.5, z: rt.player.z - out * 4.6 })
-          rt.action = 'lookback'
-          rt.fear = 1
-          audio.heartbeat(150, 0.9)
-          if (g.settings.jumpScares) audio.sting(0.4)
-        }, 900)
-        setTimeout(() => {
-          rt.action = 'none'
-          rt.frozen = false
-          rt.runHeld = true
-          walkPath([{ x: rt.player.x * 0.5, z: dz - out * 1.2 }, { x: 0, z: dz + out * 1 }, { x: 0, z: dz + out * 8 }])
-        }, 2600)
-        setTimeout(() => {
-          rt.runHeld = false
-          useGame.getState().setEscaped(true)
-          useGame.getState().setRescue('saved')
-          rt.richa.state = 'escaped'
-          useGame.getState().setPhase('ending')
-          rt.frozen = false
-        }, 6200)
-      }),
-    [],
-  )
-  return null
-}
-
 function AudioDriver() {
   const sound = useGame((s) => s.settings.sound)
   const volume = useGame((s) => s.settings.volume)
@@ -118,9 +76,32 @@ function AudioDriver() {
       audio.setBuzz(0)
     }
   }, [])
+  const loaded = useGame((s) => s.loaded)
+  useEffect(() => {
+    // walls and closed doors muffle whatever is on the other side
+    const shut = (r: number) => (r === 0 ? 0 : 1 - Math.min(1, (rt.doorAngle[roomDefs.find((d) => d.id === r)!.door] ?? 0) * 1.3))
+    audio.occlusion = (at) => {
+      const a = roomAt(at.x, at.z), b = roomAt(rt.camPos.x, rt.camPos.z)
+      if (a === b) return (at.y ?? 0) > 4 ? 0.75 : 0
+      return Math.min(1, 0.25 + 0.75 * Math.max(shut(a), shut(b)))
+    }
+    return () => void (audio.occlusion = () => 0)
+  }, [])
+  useEffect(() => {
+    // the music and the murmuring are fetched only once the game itself is up
+    if (!loaded) return
+    const id = setTimeout(() => {
+      audio.prepare('chase', 'peace')
+      audio.bed('voices', 0.18, 8)
+    }, 4000)
+    return () => clearTimeout(id)
+  }, [loaded])
+  const space = useRef('')
   useFrame(() => {
     const r = useGame.getState().currentRoom
     audio.setBuzz(r === 2 ? 1 : r === 4 ? 0.6 : 0)
+    const z = rt.camPos.z, s = z > 2.2 || z < -50.2 ? 'open' : r === 8 ? 'vault' : r === 0 ? 'hall' : 'room'
+    if (s !== space.current) audio.setSpace((space.current = s) as any)
   })
   return null
 }
@@ -209,12 +190,13 @@ export default function Game() {
       <Rooms />
       <Player />
       <Ghost />
+      <Spirits />
       <Richa />
       <Bats />
       <Dust count={graphics === 'low' ? 120 : graphics === 'medium' ? 300 : 600} />
       {graphics !== 'low' && <Mist n={graphics === 'high' ? 20 : 12} />}
       <DecorClock />
-      <EscapeSequence />
+      <Escape />
       <AudioDriver />
       <Loaded />
       {import.meta.env.DEV && <DevHandle />}
@@ -286,7 +268,7 @@ function DevHandle() {
       d.innerHTML = urls.map((u) => `<img src="${u}" style="width:100%">`).join('')
       document.body.append(d)
     }
-    ;(window as any).__hr = { rt, useGame, bus, advance, bench, snap, step, live, sheet, gl, scene, camera }
+    ;(window as any).__hr = { haunt, spiritMind, rt, useGame, bus, advance, bench, snap, step, live, sheet, gl, scene, camera }
   }, [])
   return null
 }

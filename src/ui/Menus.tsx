@@ -72,10 +72,10 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
         />
         <p className="small">Low: atmosphere only, no chases · Normal: shadows, sightings, occasional chases · Extreme: more events and jump scares.</p>
         <Toggle k="blood" label="Blood effects" />
-        <Toggle k="jumpScares" label="Jump scares" hint="non-graphic" />
+        <Toggle k="jumpScares" label="Jump scares" hint="off: no sudden loud sounds, nothing leaps at you" />
         <Toggle k="chases" label="Ghost chases" />
         <h4>Sound & controls</h4>
-        <Toggle k="sound" label="Sound" />
+        <Toggle k="sound" label="Sound" hint="turn off to mute everything" />
         <Slider k="volume" label="Volume" min={0} max={1} step={0.05} />
         <Slider k="sensitivity" label="Camera sensitivity" min={0.3} max={2.5} step={0.05} />
         <Toggle k="firstPerson" label="First-person camera (hide your avatar)" hint="(V)" />

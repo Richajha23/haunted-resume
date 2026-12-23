@@ -153,6 +153,10 @@ function useKeyboard() {
     const down = (e: KeyboardEvent) => {
       const g = useGame.getState()
       if (g.phase !== 'game') return
+      if (rt.cine) {
+        if (e.key === 'Escape') bus.emit('skip-escape')
+        return
+      }
       const tag = (e.target as HTMLElement)?.tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
       const k = e.key.toLowerCase()
@@ -371,12 +375,28 @@ export function Player() {
     }
   }, [])
 
+  /** Escape.tsx has the camera: she only has to be where it puts her, with her torch pointed at the way out */
+  function film(on: boolean) {
+    const p = rt.player, lit = on && rt.action === 'none'
+    me.current.visible = true
+    me.current.position.set(p.x, 0, p.z)
+    me.current.rotation.y = rt.playerYaw
+    body.current.visible = false
+    if (avatarRefs.hand) avatarRefs.hand.getWorldPosition(tmp.hand)
+    spot.current.position.copy(tmp.hand)
+    spotTarget.position.set(tmp.hand.x * 0.6, 0.9, tmp.hand.z + 8)
+    spot.current.intensity = lit ? 30 : 0
+    beam.current.visible = false
+    lensMat.emissiveIntensity = lit ? 1.2 : 0
+  }
+
   useFrame((state, dtRaw) => {
     const dt = Math.min(dtRaw, 0.05)
     rt.time += dt
     const g = useGame.getState()
     const set = g.settings
     const p = rt.player
+    if (rt.cine) return void film(g.flashlight)
 
     if (rt.teleport) {
       p.set(rt.teleport.x, 0, rt.teleport.z)
@@ -399,7 +419,10 @@ export function Player() {
     }
     let dirX = 0, dirZ = 0, mag = 0
     const blocked = busy()
-    if (!blocked && (ix || iy)) {
+    rt.hold = Math.max(0, rt.hold - dt)
+    if (rt.hold > 0) {
+      // too frightened to move for a moment
+    } else if (!blocked && (ix || iy)) {
       const f = forwardOf(rt.camYaw)
       const rx = Math.cos(rt.camYaw), rz = -Math.sin(rt.camYaw)
       dirX = f.x * iy + rx * ix

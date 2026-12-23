@@ -209,12 +209,29 @@ kbd { font-family: 'JetBrains Mono', monospace; font-size: 0.75em; border: 1px s
 .mbtn.on { border-color: #ffe2a8; color: #ffe2a8; }
 .mhelp { position: absolute; bottom: 4px; left: 0; right: 0; text-align: center; font-size: 0.65rem; opacity: 0.5; }
 
+/* ---------- the filmed escape ---------- */
+.filming .hud, .filming .notice, .filming .guide, .filming .vignette-red, .filming .mobile { display: none !important; }
+.finale { position: absolute; inset: 0; z-index: 30; pointer-events: none; display: grid; place-items: center; text-align: center; transition: background 2s; }
+.finale.words { background: rgba(3, 5, 10, 0.5); }
+.finale > i { position: absolute; left: 0; right: 0; height: 9vh; background: #000; animation: bar-in 0.7s ease-out both; }
+.finale .bar-top { top: 0; }
+.finale .bar-bottom { bottom: 0; }
+@keyframes bar-in { from { height: 0; } }
+.finale-words { padding: 0 20px; }
+.finale-words > * { animation: words-in 1.6s both; }
+.finale-words > :nth-child(2) { animation-delay: 0.9s; }
+.finale-words > :nth-child(3) { animation-delay: 1.8s; }
+@keyframes words-in { from { opacity: 0; transform: translateY(10px); } }
+.finale-skip { position: absolute; right: 18px; bottom: calc(9vh + 14px); pointer-events: auto; }
+.end-safe { font-family: var(--serif); font-weight: 900; letter-spacing: 0.2em; font-size: clamp(1.5rem, 5vw, 3rem); margin: 14px 0 6px; color: #dfe9f7; }
+.end-line { font-family: var(--sans); font-size: 1.1rem; color: #d6e2f2; margin: 0 0 18px; }
+
 /* ---------- ending ---------- */
 .ending { position: fixed; inset: 0; overflow: auto; background: linear-gradient(rgba(3, 4, 8, 0.72), rgba(3, 4, 8, 0.88)), url(/textures/mansion/mansion.webp) center / cover, #020203; display: grid; place-items: center; padding: 30px 16px; text-align: center; }
 .moon { display: none; position: fixed; top: 6vh; left: 50%; width: 110px; height: 110px; margin-left: -55px; border-radius: 50%; background: radial-gradient(circle at 40% 40%, #f2f5fa, #9bafc9); box-shadow: 0 0 80px rgba(155, 175, 201, 0.6); opacity: 0.85; }
 .end-inner { position: relative; max-width: 760px; margin-top: 120px; }
 .end-inner > * { opacity: 0; transition: opacity 1.6s, transform 1.6s; transform: translateY(10px); }
-.end-inner.s1 > .end-title { opacity: 1; transform: none; }
+.end-inner.s1 > .end-title, .end-inner.s1 > .end-safe, .end-inner.s1 > .end-line { opacity: 1; transform: none; }
 .end-inner.s2 > * { opacity: 1; transform: none; }
 .end-title { font-family: var(--serif); letter-spacing: 0.25em; color: var(--crimson); font-size: clamp(1.4rem, 4.4vw, 2.8rem); margin: 0; }
 .end-name { font-family: var(--serif); font-weight: 900; letter-spacing: 0.2em; font-size: clamp(2rem, 7vw, 4.2rem); margin: 18px 0 0; color: #eee6da; }

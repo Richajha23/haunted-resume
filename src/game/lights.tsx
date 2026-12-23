@@ -61,6 +61,7 @@ function Pool({ n }: { n: number }) {
     const t = s.clock.elapsedTime
     const hard = rt.lightsFlicker
     rt.lightsFlicker = Math.max(0, rt.lightsFlicker - dt * 0.24)
+    rt.blackout = Math.max(0, rt.blackout - dt)
     for (const v of all) {
       let k = 1
       if (v.flicker) {
@@ -68,6 +69,7 @@ function Pool({ n }: { n: number }) {
         if (Math.sin(t * 0.37 + v.seed) > 0.985) k *= 0.5 + Math.random() * 0.4
         if (hard > 0) k *= Math.random() < 0.35 * hard ? 0.02 : 1 - hard * 0.5 * Math.random()
       }
+      if (rt.blackout > 0 && v.flicker) k = rt.blackout < 0.5 && Math.random() < 0.4 ? 0.7 : 0
       v.now = (v.live ? v.live() : v.base) * k
       if (v.mat) v.mat.emissiveIntensity = 2.4 * k
     }

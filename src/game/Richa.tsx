@@ -86,6 +86,17 @@ export function Richa() {
     }
   }, [])
 
+  /** where their hands meet: between them, swinging with the steps */
+  function hold(k: number, t: number) {
+    const a = rt.player, b = rt.richa.pos, L = rt.link
+    L.k = k
+    const s = Math.min(1, rt.speed / 3)
+    L.at.set((a.x + b.x) / 2, 0.92 + Math.sin(t * 11) * 0.03 * s, (a.z + b.z) / 2)
+    // the hands trail a little behind the bodies when they run
+    L.at.x += Math.sin(rt.playerYaw) * 0.06 * s
+    L.at.z += Math.cos(rt.playerYaw) * 0.06 * s
+  }
+
   function freeHer() {
     const R = rt.richa
     if (R.state !== 'trapped') return
@@ -112,6 +123,7 @@ export function Richa() {
       audio.wail({ x: 0, y: 1.6, z: -48.6 }, 0.75)
       rt.fear = 1
     }, 1500)
+    setTimeout(() => (R.action = 'none'), 2200)
     setTimeout(() => {
       const exit = doorById.exit, front = doorById.entrance
       exit.locked = true
@@ -123,6 +135,7 @@ export function Richa() {
       audio.creak({ x: 0, y: 1.6, z: 2 }, 0.6, 2.2)
       R.state = 'following'
       R.action = 'none'
+      audio.bed('chase', 0.6, 2)
       A.trail = [{ x: R.pos.x, z: R.pos.z }]
       A.ti = 0
       A.grabT = 4 + Math.random() * 2
@@ -188,6 +201,13 @@ export function Richa() {
 
     // ----- following the visitor along the path they walked -----
     let moved = 0
+    if (rt.cine) {
+      body.current.position.set(R.pos.x, 0, R.pos.z)
+      body.current.rotation.y = R.yaw + Math.PI
+      glow.current = 0
+      seal.current.visible = links.visible = chains.current.visible = false
+      return
+    }
     if (R.state === 'following') {
       const last = A.trail[A.trail.length - 1]
       if (!last || Math.hypot(p.x - last.x, p.z - last.z) > 0.35) A.trail.push({ x: p.x, z: p.z })
@@ -202,7 +222,25 @@ export function Richa() {
         R.pos.set(A.trail[k].x, 0, A.trail[k].z)
         A.ti = k
       }
-      if (dP > 1.6 && !reading) {
+      // close enough: she comes up on the visitor's left, takes her hand, and they run together
+      const lx = -Math.cos(rt.playerYaw), lz = Math.sin(rt.playerYaw), fx = -Math.sin(rt.playerYaw), fz = -Math.cos(rt.playerYaw)
+      const sx = p.x + lx * 0.64 - fx * 0.1, sz = p.z + lz * 0.64 - fz * 0.1
+      const dS = Math.hypot(sx - R.pos.x, sz - R.pos.z)
+      const room = roomAt(sx, sz) === roomAt(p.x, p.z) && Math.hypot(...(resolve(sx, sz, RADIUS, activeBoxes()).map((q, i) => q - (i ? sz : sx)) as [number, number])) < 0.12
+      const together = dP < 2.9 && room && !reading && rt.action !== 'cower'
+      if (together) {
+        const step = Math.min(dS, (rt.speed + 0.7 + dS * 1.6) * dt)
+        if (dS > 0.02) {
+          const [cx, cz] = resolve(R.pos.x + ((sx - R.pos.x) / dS) * step, R.pos.z + ((sz - R.pos.z) / dS) * step, RADIUS, activeBoxes())
+          moved = Math.hypot(cx - R.pos.x, cz - R.pos.z)
+          R.pos.x = cx
+          R.pos.z = cz
+        }
+        const want = Math.atan2(fx, fz)
+        R.yaw += Math.atan2(Math.sin(want - R.yaw), Math.cos(want - R.yaw)) * Math.min(1, dt * 8)
+        A.trail = [{ x: p.x, z: p.z }]
+        A.ti = 0
+      } else if (dP > 1.6 && !reading) {
         while (A.ti < A.trail.length - 1 && Math.hypot(A.trail[A.ti].x - R.pos.x, A.trail[A.ti].z - R.pos.z) < 0.3) A.ti++
         const tgt = A.ti < A.trail.length ? A.trail[A.ti] : { x: p.x, z: p.z }
         const dx = tgt.x - R.pos.x, dz = tgt.z - R.pos.z
@@ -220,6 +258,8 @@ export function Richa() {
         R.yaw += Math.atan2(Math.sin(want - R.yaw), Math.cos(want - R.yaw)) * Math.min(1, dt * 4)
       }
       R.fear = Math.max(0.5, rt.fear)
+      const facing = Math.cos(R.yaw) * -Math.cos(rt.playerYaw) + Math.sin(R.yaw) * -Math.sin(rt.playerYaw)
+      hold(together && dS < 0.5 && facing > 0.6 ? 1 : 0, t)
 
       // the ghost tries to take her back (only in the corridor, never while reading)
       if (!reading && A.grabsLeft > 0 && roomAt(R.pos.x, R.pos.z) === 0 && R.pos.z < -4 && rt.ghost.state !== 'chasing') {
@@ -227,6 +267,18 @@ export function Richa() {
         if (A.grabT <= 0) grab()
       }
     }
+
+    if (R.state === 'freeing') {
+      // the chains are gone: the visitor steps up to her and takes her hand
+      if (A.freeT > 1.9) {
+        const ux = Math.sin(R.yaw), uz = Math.cos(R.yaw), k = Math.min(1, dt * 4.5)
+        p.x += (R.pos.x + ux * 0.72 - p.x) * k
+        p.z += (R.pos.z + uz * 0.72 - p.z) * k
+        const face = Math.atan2(p.x - R.pos.x, p.z - R.pos.z)
+        rt.playerYaw += Math.atan2(Math.sin(face - rt.playerYaw), Math.cos(face - rt.playerYaw)) * k
+        hold(A.freeT > 2.25 ? 1 : 0, t)
+      }
+    } else if (R.state !== 'following') rt.link.k = 0
 
     // ----- grabbed: dragged slowly back toward the dark -----
     if (R.state === 'grabbed') {

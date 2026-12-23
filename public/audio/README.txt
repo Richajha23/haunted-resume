@@ -1,3 +1,5 @@
-Put a real scream recording here as scream.mp3 (optional: scream2.mp3, scream3.mp3).
-Use only a sound you have the rights to (your own recording, or one whose licence allows use on a website).
-The game picks it up automatically; without it, a synthesised scream plays.
+Recorded sounds of the mansion. Sources and licence: see ASSETS.md.
+sfx.m4a    all short sounds in one file; start times are in src/game/sounds.json
+amb, rain, voices, chase    loops
+peace      closing music, composed for this project
+These files are for use inside this game only and must not be redistributed on their own.

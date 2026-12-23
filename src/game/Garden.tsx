@@ -39,11 +39,11 @@ const sky = new THREE.ShaderMaterial({
     }`,
 })
 const rain = new THREE.ShaderMaterial({
-  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { t: sky.uniforms.t, c: { value: new THREE.Vector3() } },
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { k: { value: 1 }, t: sky.uniforms.t, c: { value: new THREE.Vector3() } },
   vertexShader: `uniform float t; uniform vec3 c; attribute float top; varying float a; void main(){ vec3 p=position; float s=9.+fract(p.x*7.3)*3.;
     p.y=mod(p.y-t*s,8.); p.xz=mod(p.xz-c.xz+8.,16.)-8.+c.xz; p.y+=top*.34; p.x+=top*.03; a=(1.-top*.8)*(1.-step(-50.3,p.z)*step(p.z,2.3));
     gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }`,
-  fragmentShader: `varying float a; void main(){ gl_FragColor=vec4(vec3(.5,.62,.8)*.34*a,1.); }`,
+  fragmentShader: `uniform float k; varying float a; void main(){ gl_FragColor=vec4(vec3(.5,.62,.8)*.34*a*k,1.); }`,
 })
 
 function Rain() {
@@ -161,6 +161,8 @@ function useGrounds() {
         boards.push(g.translate((x0 + x1) / 2, y, 0.02))
       }
     }
+    // the wings of the house, set back on both sides
+    for (let y = 0.1; y < 5; y += 0.19) for (const s of [-1, 1]) boards.push(worldBox(5.2, 0.205, 0.03, 1.8).rotateX(-0.1).translate(s * 7, y, 3.86))
     for (const x of [-4.4, 4.4]) trim.push(worldBox(0.22, 5, 0.12).translate(x, 2.5, -0.02))
     for (const x of [-1.24, 1.24]) trim.push(worldBox(0.2, 3.5, 0.14).translate(x, 1.75, -0.03))
     trim.push(worldBox(2.9, 0.24, 0.2).translate(0, 3.56, -0.05), worldBox(3.1, 0.07, 0.3).translate(0, 3.7, -0.08), worldBox(9.4, 0.2, 0.9).translate(0, 5.05, -0.3), worldBox(2.9, 0.1, 0.5).translate(0, 0.0, -0.2))
@@ -229,7 +231,10 @@ export function Garden() {
       f.color.lerpColors(indoorFog, nightFog, out)
       f.density = 0.075 - 0.037 * out
     }
-    moon.intensity = on ? 26 + rt.lightning * 90 : 0
+    // once they are safe the rain thins out and the moon comes through
+    const safe = rt.cine ? 1 - rt.fear : 0
+    rain.uniforms.k.value = 1 - safe * 0.85
+    moon.intensity = on ? (rt.cine ? 48 + safe * 26 : 26) + rt.lightning * 90 : 0
     rain.uniforms.c.value.set(rt.player.x, 0, z)
   })
   const low = useGame((s) => s.settings.graphics === 'low')

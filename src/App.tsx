@@ -6,6 +6,7 @@ import { Hud, Notice, MapOverlay, Scare, MobileControls } from './ui/Hud'
 import { Panels } from './ui/Panels'
 import { PauseMenu, SettingsPanel, unlockAudio, GuideCard } from './ui/Menus'
 import { Ending } from './ui/Ending'
+import { Finale } from './ui/Finale'
 import { ProMode } from './ui/ProMode'
 import { isTouch } from './state/store'
 import { audio } from './game/audio'
@@ -39,6 +40,7 @@ export default function App() {
   const settingsOpen = useGame((s) => s.settingsOpen)
   const setSettingsOpen = useGame((s) => s.setSettingsOpen)
   const [fade, setFade] = useState(false)
+  const filming = useGame((s) => s.finale > 0)
 
   const goPro = () => {
     const g = useGame.getState()
@@ -76,7 +78,7 @@ export default function App() {
       {phase === 'gate' && <Gate onStart={() => setPhase('intro')} onPro={goPro} />}
       {phase === 'intro' && <Intro onEnter={enter} onPro={goPro} onSettings={() => setSettingsOpen(true)} />}
       {phase === 'game' && (
-        <div className="game-root">
+        <div className={'game-root' + (filming ? ' filming' : '')}>
           <Suspense fallback={null}>
             <Game />
           </Suspense>
@@ -89,6 +91,7 @@ export default function App() {
           <Scare />
           <PauseMenu onPro={goPro} onQuit={toTitle} />
           <GuideCard />
+          <Finale />
           <div className="vignette-red" />
         </div>
       )}

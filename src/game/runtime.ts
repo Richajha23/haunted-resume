@@ -1,7 +1,11 @@
 import * as THREE from 'three'
 
 // Per-frame mutable game data. Kept outside React state so 60fps updates never re-render.
-export type AvatarAction = 'none' | 'door' | 'fear' | 'lookback' | 'wake' | 'pickup' | 'listen' | 'chained' | 'grabbed'
+export type AvatarAction = 'none' | 'door' | 'fear' | 'lookback' | 'wake' | 'pickup' | 'listen' | 'chained' | 'grabbed' | 'cower' | 'startle' | 'relief' | 'calm'
+
+export type Who = 'girl' | 'shadow' | 'widow'
+export type Spirit = { pos: THREE.Vector3; yaw: number; op: number; goal: number; mode: string; t: number; dur: number; seen: number; dist: number; stand: number; moving: number; arm: number; data: any }
+const spirit = (): Spirit => ({ pos: new THREE.Vector3(0, 0, -60), yaw: 0, op: 0, goal: 0, mode: 'off', t: 0, dur: 0, seen: 0, dist: 99, stand: 1, moving: 0, arm: 0, data: {} })
 
 export const rt = {
   player: new THREE.Vector3(0, 0, 0.5),
@@ -35,6 +39,21 @@ export const rt = {
   frozen: false,
   time: 0,
   introCam: false,
+  /** seconds she is too frightened to move */
+  hold: 0,
+  /** seconds every lamp in the house stays dark */
+  blackout: 0,
+  /** doors thrown shut by something unseen swing much faster */
+  slam: {} as Record<string, boolean>,
+  /** rocking chairs: current angle, and how hard they are rocking by themselves */
+  rock: { hall: { a: 0, amp: 0 }, bedroom: { a: 0, amp: 0 } },
+  /** how frightening the nearest of the three other ghosts is right now, 0..1 */
+  dread: 0,
+  /** the filmed escape is running: it moves the runners, the ghosts and the camera */
+  cine: false,
+  /** hand in hand: 0 = apart, 1 = holding; the point where their hands meet, in the world */
+  link: { k: 0, at: new THREE.Vector3() },
+  spirits: { girl: spirit(), shadow: spirit(), widow: spirit() },
   /** Richa, the trapped girl the visitor rescues. Her 3D model reads these values, not the player's. */
   richa: {
     pos: new THREE.Vector3(0, 0, -44.2),
@@ -62,4 +81,13 @@ export const bus = {
 
 export function forwardOf(yaw: number) {
   return new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw))
+}
+
+/** a short scripted reaction of the visitor; it never interrupts a stronger one */
+const RANK: Partial<Record<AvatarAction, number>> = { listen: 1, lookback: 2, startle: 3, fear: 4, cower: 5, wake: 9 }
+export function react(action: AvatarAction, ms: number) {
+  if (rt.frozen || rt.cine || (RANK[rt.action] ?? 0) > (RANK[action] ?? 0)) return
+  rt.action = action
+  const id = ++rt.actionT
+  setTimeout(() => rt.actionT === id && rt.action === action && (rt.action = 'none'), ms)
 }

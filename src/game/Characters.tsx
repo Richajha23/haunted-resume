@@ -7,12 +7,12 @@ import { useGLTF } from '@react-three/drei'
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { Gait, Pose, Rig, clamp, damp, smooth, v } from './rig'
 import { Mixer, clipSpeed, hasClip, loadMotion } from './motion'
-import { rt } from './runtime'
+import { rt, type Who } from './runtime'
 import { avatarRefs } from './refs'
 import { useGame } from '../state/store'
 
 const SIDES = ['Left', 'Right'] as const
-const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+export const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 
 // ---------- materials ----------
 type FX = { sway: THREE.Vector3; time: { value: number }; fade: { value: number } }
@@ -62,7 +62,8 @@ function enhance(m: THREE.MeshStandardMaterial, geo: THREE.BufferGeometry, fx: F
   m.customProgramCacheKey = () => `cast${loose}|${flutter}|${dissolve}|${soiled}`
 }
 
-function useCharacter(url: string, kind: 'player' | 'richa' | 'ghost') {
+export type Cast = 'player' | 'richa' | 'ghost' | Who
+export function useCharacter(url: string, kind: Cast) {
   const { scene } = useGLTF(url)
   return useMemo(() => {
     const model = cloneSkinned(scene) as THREE.Object3D
@@ -70,6 +71,7 @@ function useCharacter(url: string, kind: 'player' | 'richa' | 'ghost') {
     const faces: THREE.Mesh[] = []
     const lit: THREE.MeshStandardMaterial[] = []
     const g = kind === 'ghost'
+    const spirit = kind === 'girl' || kind === 'shadow' || kind === 'widow'
     model.traverse((o: any) => {
       if (!o.isMesh) return
       o.frustumCulled = false
@@ -84,7 +86,7 @@ function useCharacter(url: string, kind: 'player' | 'richa' | 'ghost') {
         m.transparent = false
         m.alphaTest = 0.38
         m.side = THREE.DoubleSide
-        m.roughness = g ? 0.72 : 0.42
+        m.roughness = g ? 0.72 : spirit ? 0.6 : 0.42
         if (g) {
           m.color.set('#4a4a50')
           // it hangs from her head alone, so it falls straight down even when she is on all fours
@@ -99,8 +101,8 @@ function useCharacter(url: string, kind: 'player' | 'richa' | 'ghost') {
           o.geometry.setAttribute('skinIndex', new THREE.BufferAttribute(idx, 4))
           o.geometry.setAttribute('skinWeight', new THREE.BufferAttribute(w, 4))
         }
-        loose = g ? 1 : kind === 'player' ? 0.8 : 0.6
-        flutter = g ? 0.035 : 0.006
+        loose = g ? 1 : kind === 'player' ? 0.8 : kind === 'widow' ? 0 : 0.6
+        flutter = g ? 0.035 : kind === 'girl' ? 0.012 : kind === 'widow' ? 0 : 0.006
       } else if (is('Eyebrows') || is('Eyelashes')) {
         m.transparent = true
         m.depthWrite = false
@@ -115,6 +117,26 @@ function useCharacter(url: string, kind: 'player' | 'richa' | 'ghost') {
         loose = 0.55
         flutter = 0.045
       }
+      else if (spirit && (name.includes('coat') || name.includes('gown') || name.includes('dress') || is('Lace'))) {
+        // coat tails, the widow's skirts, the child's hem: all of it hangs and trails
+        m.side = THREE.DoubleSide
+        if (is('Lace')) {
+          m.transparent = false
+          m.alphaTest = 0.45
+        }
+        if (!/collar|cuff|hat/.test(o.name)) {
+          loose = kind === 'shadow' ? 0.7 : kind === 'girl' ? 0.3 : 0.4
+          flutter = kind === 'shadow' ? 0.03 : 0.012
+        }
+      }
+      if (spirit && m.map) {
+        m.emissiveMap = m.map
+        m.emissive.set(kind === 'widow' ? '#9aa6a0' : '#8fa6b4')
+        // the girl glows faintly; the man in black is only ever a silhouette
+        m.emissiveIntensity = kind === 'shadow' ? 0.012 : is('Eyes') ? (kind === 'widow' ? 0.5 : 0) : is('Body') ? 0.07 : 0.045
+        m.userData.glow = m.emissiveIntensity
+        lit.push(m)
+      }
       if (g && m.map) {
         // a trace of cold light of her own, so she reads against a black corridor
         m.emissiveMap = m.map
@@ -123,7 +145,7 @@ function useCharacter(url: string, kind: 'player' | 'richa' | 'ghost') {
         m.userData.glow = m.emissiveIntensity
         lit.push(m)
       }
-      if (loose || g) enhance(m, o.geometry, fx, loose, flutter, g, name.includes('kimono'))
+      if (loose || g || spirit) enhance(m, o.geometry, fx, loose, flutter, g || spirit, name.includes('kimono'))
       if (o.morphTargetDictionary && Object.keys(o.morphTargetDictionary).length) faces.push(o)
     })
     const rig = new Rig(model)
@@ -139,7 +161,7 @@ function useCharacter(url: string, kind: 'player' | 'richa' | 'ghost') {
 }
 
 /** velocity in character space, measured from how far the body really moved (so walking into a wall does not moonwalk) */
-class Motion {
+export class Motion {
   last = v(1e9)
   pos = v()
   q = new THREE.Quaternion()
@@ -165,7 +187,7 @@ class Motion {
   }
 }
 
-class Blink {
+export class Blink {
   next = 2
   t = 1
   step(dt: number) {
@@ -179,7 +201,7 @@ class Blink {
 }
 
 /** upright kneel; k = 0 standing, 1 on both knees */
-function kneel(p: Pose, rig: Rig, k: number, oneKnee = 0) {
+export function kneel(p: Pose, rig: Rig, k: number, oneKnee = 0) {
   const thigh = rig.b.LeftLeg.local.length()
   p.hipsY = THREE.MathUtils.lerp(p.hipsY, thigh + 0.075 - rig.b.LeftUpLeg.restP.y, k)
   for (const s of SIDES) {
@@ -190,14 +212,14 @@ function kneel(p: Pose, rig: Rig, k: number, oneKnee = 0) {
     F.pitch = THREE.MathUtils.lerp(F.pitch, THREE.MathUtils.lerp(1.35, 0, up), k)
   }
 }
-function reach(p: Pose, s: 'Left' | 'Right', x: number, y: number, z: number, w: number, pole = v(s === 'Left' ? 0.7 : -0.7, -0.6, -0.5)) {
+export function reach(p: Pose, s: 'Left' | 'Right', x: number, y: number, z: number, w: number, pole = v(s === 'Left' ? 0.7 : -0.7, -0.6, -0.5)) {
   p.hand[s].p.set(x, y, z)
   p.hand[s].pole.copy(pole)
   p.hand[s].w = w
 }
 
 /** breathing, weight shift, small restlessness */
-function idle(p: Pose, t: number, calm: number, fear: number) {
+export function idle(p: Pose, t: number, calm: number, fear: number) {
   const br = Math.sin(t * THREE.MathUtils.lerp(1.5, 3.4, fear))
   p.spine[0] += br * 0.012 + 0.03
   p.shrug += br * 0.02 + fear * 0.09
@@ -211,7 +233,7 @@ function idle(p: Pose, t: number, calm: number, fear: number) {
   }
 }
 
-class Clock {
+export class Clock {
   a = 'none'
   t = 0
   step(a: string, dt: number) {
@@ -224,7 +246,7 @@ class Clock {
 }
 
 /** glide between action poses without snapping */
-function easePose(cur: Pose, next: Pose, dt: number, k = 14) {
+export function easePose(cur: Pose, next: Pose, dt: number, k = 14) {
   const e = 1 - Math.exp(-k * dt)
   const L = (a: number, b: number) => a + (b - a) * e
   cur.hipsY = L(cur.hipsY, next.hipsY)
@@ -250,10 +272,11 @@ function easePose(cur: Pose, next: Pose, dt: number, k = 14) {
   }
 }
 
+const tmpHand = v()
 const Z = new THREE.Vector3(0, 0, 1)
 
 /** idle / walk / run from motion capture, played at exactly the speed the body covers ground */
-function locomotion(mixer: Mixer, rig: Rig, dt: number, speed: number, k: number, idleClip = 's_idle') {
+export function locomotion(mixer: Mixer, rig: Rig, dt: number, speed: number, k: number, idleClip = 's_idle') {
   const W = 'f_walking', R = 'f_running'
   if (!hasClip(W)) return
   const vw = clipSpeed(W, rig.hipY), vr = clipSpeed(R, rig.hipY)
@@ -295,7 +318,7 @@ export function PlayerCharacter() {
   const muzzle = useRef<THREE.Object3D>(null!)
   const lens = useMemo(() => new THREE.MeshBasicMaterial({ color: '#fff3cf', toneMapped: false }), [])
   const body = useMemo(torchModel, [])
-  const S = useRef({ motion: new Motion(), gait: new Gait(), blink: new Blink(), clock: new Clock(), pose: new Pose(), look: 0, lookTo: 0, lookT: 0, grip: 0, yaw: 0, pitch: 0 }).current
+  const S = useRef({ motion: new Motion(), gait: new Gait(), blink: new Blink(), clock: new Clock(), pose: new Pose(), look: 0, lookTo: 0, lookT: 0, grip: 0, yaw: 0, pitch: 0, link: 0, face: 0 }).current
   useEffect(() => {
     avatarRefs.hand = muzzle.current
     return () => {
@@ -305,8 +328,8 @@ export function PlayerCharacter() {
   useFrame((st, dtRaw) => {
     const dt = Math.min(dtRaw, 0.05), t = st.clock.elapsedTime
     const p = new Pose()
-    const flash = useGame.getState().flashlight
     const a = rt.action
+    const flash = useGame.getState().flashlight && a !== 'relief' && a !== 'calm'
     const at = S.clock.step(a, dt)
     S.motion.update(root.current, dt)
     const speed = S.gait.update(p, rig, dt, S.motion.vel.x, S.motion.vel.z)
@@ -363,6 +386,45 @@ export function PlayerCharacter() {
       p.head[0] += 0.18 * k
       p.shrug += 0.2 * k
       p.curl.Left = 0.25
+    } else if (a === 'cower') {
+      // bats: she drops into a crouch and folds both arms over her head
+      const k = smooth(at / 0.22), sh = Math.sin(t * 27) * 0.008, flinch = Math.max(0, Math.sin(at * 7.5)) ** 6 * 0.05
+      p.hipsY -= (0.4 + flinch) * k
+      p.hipsZ -= 0.1 * k
+      p.foot.Left.p.z += 0.16 * k
+      p.foot.Right.p.z -= 0.12 * k
+      p.foot.Right.pitch += 0.5 * k
+      p.hips[0] += 0.3 * k
+      p.spine[0] += 0.62 * k
+      p.spine[1] += Math.sin(t * 2.3) * 0.08 * k
+      p.head[0] += (0.35 + flinch * 3) * k
+      p.shrug += 0.32 * k
+      reach(p, 'Left', 0.07 + sh, 0.99 - flinch, 0.2, k, v(1, -0.1, 0.7))
+      reach(p, 'Right', -0.07 - sh, 1.02 - flinch, 0.23, k, v(-1, -0.1, 0.7))
+      p.curl.Left = p.curl.Right = 0.3
+    } else if (a === 'startle') {
+      // a jolt backwards, one hand flying to her chest, then she holds her breath
+      const k = smooth(at / 0.12), ease = 1 - 0.45 * smooth((at - 0.35) / 0.8), sh = Math.sin(t * 34) * 0.004
+      p.hipsZ -= 0.1 * k * ease
+      p.hipsY -= 0.07 * k * ease
+      p.spine[0] -= 0.16 * k * ease
+      p.head[0] += 0.12 * k
+      p.shrug += 0.3 * k * ease
+      p.foot.Right.p.z -= 0.18 * k * ease
+      reach(p, 'Left', 0.03 + sh, 1.24, 0.17, 0.95 * k, v(0.9, -0.7, 0))
+      p.curl.Left = 0.3
+    } else if (a === 'relief') {
+      // hands on her knees, catching her breath; then she straightens up
+      const k = smooth(at / 0.7) * (1 - smooth((at - 3.4) / 1.3)), br = Math.sin(at * 4.2) * 0.03
+      p.hipsY -= 0.1 * k
+      p.hipsZ -= 0.12 * k
+      p.hips[0] += 0.35 * k
+      p.spine[0] += (0.5 + br) * k
+      p.head[0] -= 0.2 * k
+      p.shrug += br * 2 * k
+      reach(p, 'Left', 0.16, 0.56, 0.2, k, v(0.9, 0.1, -0.7))
+      reach(p, 'Right', -0.16, 0.56, 0.2, k, v(-0.9, 0.1, -0.7))
+      if (at > 3.8) p.head[1] += 0.55 * smooth((at - 3.8) / 1)
     } else if (a === 'lookback') {
       const k = smooth(at / 0.35)
       p.spine[1] += 0.65 * k
@@ -389,7 +451,15 @@ export function PlayerCharacter() {
       p.spine[0] += 0.75 * k
       reach(p, 'Left', 0.12, 0.35, 0.42, k)
     }
-    if (flash) p.hand.Right.p.y += p.hipsY * 0.9
+    if (flash && a !== 'cower') p.hand.Right.p.y += p.hipsY * 0.9
+    // hand in hand with Richa: both arms are solved to the same point between them
+    S.link = damp(S.link, a === 'none' || a === 'lookback' ? rt.link.k : 0, 9, dt)
+    if (S.link > 0.02) {
+      const h = root.current.worldToLocal(tmpHand.copy(rt.link.at))
+      reach(p, 'Left', h.x, h.y, h.z, S.link, v(0.7, -0.5, -0.8))
+      p.curl.Left = 0.85
+      p.spine[1] += 0.06 * S.link
+    }
     easePose(S.pose, p, dt)
     S.grip = damp(S.grip, grip, 10, dt)
     // torch aims where the beam goes
@@ -409,8 +479,10 @@ export function PlayerCharacter() {
     fx.sway.copy(S.motion.sway)
     fx.time.value = t
     face('blink', S.blink.step(dt))
-    face('fear', clamp(rt.fear * 1.2 + (a === 'fear' ? 1 : 0), 0, 1))
-    face('scream', a === 'fear' ? 0.55 : 0)
+    const shock = a === 'fear' || a === 'cower' ? 1 : a === 'startle' ? 0.9 : 0
+    S.face = damp(S.face, shock, shock > S.face ? 22 : 3, dt)
+    face('fear', clamp(Math.max(rt.fear, rt.dread * 0.7) * 1.2 + S.face, 0, 1))
+    face('scream', S.face * (a === 'startle' ? 0.3 : 0.55))
   })
   return (
     <group ref={root} rotation={[0, Math.PI, 0]}>
@@ -432,7 +504,7 @@ export const richaWrists = { Left: v(), Right: v() }
 export function RichaCharacter() {
   const { model, rig, fx, face, mixer } = useCharacter(RICHA_GLB, 'richa')
   const root = useRef<THREE.Group>(null!)
-  const S = useRef({ motion: new Motion(), gait: new Gait(), blink: new Blink(), clock: new Clock(), pose: new Pose(), yaw: 0, scream: 0 }).current
+  const S = useRef({ motion: new Motion(), gait: new Gait(), blink: new Blink(), clock: new Clock(), pose: new Pose(), yaw: 0, scream: 0, link: 0 }).current
   useFrame((st, dtRaw) => {
     const dt = Math.min(dtRaw, 0.05), t = st.clock.elapsedTime
     const R = rt.richa, a = R.action
@@ -480,12 +552,27 @@ export function RichaCharacter() {
       p.curl.Left = p.curl.Right = 0.12
       p.head[1] += Math.sin(t * 7) * 0.18
       scream = 0.75 + Math.sin(t * 9) * 0.2
-    } else if (a === 'fear' || (S.gait.w < 0.3 && R.fear > 0.8)) {
+    } else if (a === 'relief') {
+      // bent over a little, one hand on her heart, then she turns to the one who came for her
+      const k = smooth(at / 0.6) * (1 - 0.6 * smooth((at - 3.2) / 1.4)), br = Math.sin(at * 4.6 + 1) * 0.03
+      p.spine[0] += (0.36 + br) * k
+      p.head[0] += 0.1 * k - 0.1 * smooth((at - 3.2) / 1)
+      p.hipsY -= 0.05 * k
+      p.shrug += br * 2
+      reach(p, 'Left', 0.0, 1.2 - 0.06 * k, 0.17, 0.95, v(0.9, -0.7, 0))
+      p.curl.Left = 0.25
+    } else if (a === 'fear' || (S.gait.w < 0.3 && R.fear > 0.8 && S.link < 0.4)) {
       reach(p, 'Left', 0.06, 1.12, 0.2, 0.9)
       reach(p, 'Right', -0.06, 1.17, 0.19, 0.9)
       p.spine[0] += 0.1
       p.shrug += 0.15
       p.curl.Left = p.curl.Right = 1
+    }
+    S.link = damp(S.link, a === 'none' ? rt.link.k : 0, 9, dt)
+    if (S.link > 0.02) {
+      const h = root.current.worldToLocal(tmpHand.copy(rt.link.at))
+      reach(p, 'Right', h.x, h.y, h.z, S.link, v(-0.7, -0.5, -0.8))
+      p.curl.Right = 0.85
     }
     easePose(S.pose, p, dt)
     S.pose.lookHead = [0.02, S.yaw * 0.7, 0]

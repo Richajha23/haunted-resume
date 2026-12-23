@@ -43,7 +43,7 @@ The bark in the mansion still uses Dead Quiver Trunk (James Ray Cock, Dario Barr
 
 ## Characters — MakeHuman community assets
 
-`models/player.glb`, `models/richa_base.glb`, `models/ghost.glb` and the painted portraits were built in Blender with MPFB (MakeHuman). MakeHuman exports its base body, and the assets marked *system*, under CC0. The other parts:
+`models/player.glb`, `models/richa_base.glb`, `models/ghost.glb`, `models/girl.glb`, `models/shadow.glb`, `models/widow.glb` and the painted portraits were built in Blender with MPFB (MakeHuman). MakeHuman exports its base body, and the assets marked *system*, under CC0. The other parts:
 
 | Used for | Asset | Author | Licence | Source |
 |---|---|---|---|---|
@@ -55,15 +55,54 @@ The bark in the mansion still uses Dead Quiver Trunk (James Ray Cock, Dario Barr
 | Skin | cutoff3d_indian_female_skin | CutOff3D | CC0 | http://www.makehumancommunity.org/node/3013 |
 | Ghost's skin | onlytheghosts_old_eurasian_female | OnlyTheGhosts | CC0 | http://www.makehumancommunity.org/node/1580 |
 | Ghost's gown | mindfront_kimono | Mindfront | CC0 | http://www.makehumancommunity.org/node/3171 |
+| The Lost Girl's dress | aethelraed_flapper_dress | AEthelraed_Unraed | CC0 | http://www.makehumancommunity.org |
+| The Lost Girl's shoes | toigo_ballet_flats | MRT | CC0 | http://www.makehumancommunity.org |
+| The widow's hair | rehmanpolanski_hair_bun_brown | RehmanPolanski | CC0 | http://www.makehumancommunity.org/node/2477 |
 | Trousers | cortu_cargo_pants | Cortu | CC0 | http://www.makehumancommunity.org/node/2798 |
 | Everything else (jacket, top, suits, eyes, teeth, brows, lashes, other hair and skins) | MakeHuman system assets | MakeHuman team | CC0 | http://www.makehumancommunity.org |
 
-The CC BY assets were recoloured, re-weighted to the skeleton and simplified. The portraits are invented people, not photographs of anyone.
+The CC BY assets were recoloured, re-weighted to the skeleton and simplified. The Shadow Man's coat, hat, scarf and blank face, and the widow's gown, lace, hat and pearls were modelled for this project. The portraits and all characters are invented people, not photographs or scans of anyone.
 
 ## Movement — Adobe Mixamo
 
 `models/motion/motion.bin` holds joint rotations taken from Mixamo's *Idle*, *Female Locomotion Pack* and *Scary Zombie Pack*. Mixamo animations are royalty-free for use inside a project like this one; the original FBX files are not included and must not be redistributed on their own. Source: https://www.mixamo.com
 
+## Sound — recordings from Mixkit
+
+`audio/*.m4a` are edits, layers and loops made from the recordings below, under the [Mixkit Sound Effects Free License](https://mixkit.co/license/#sfxFree). It allows use in games, websites and commercial work, with changes, without attribution. The recordings may **not** be redistributed on their own or as a sound library, so do not reuse these files outside this game. (Mixkit's *stock music* licence does not cover games, so no track from that section is used.)
+
+Each recording is listed by its title and Mixkit number at https://mixkit.co/free-sound-effects/
+
+| Used for | Recordings |
+|---|---|
+| Screams, creature cries | Vocal female pain scream (2202); Creature long screech (307); Creature cry of hurt (2208); Female exclamation of pain (2206); Angry monster scream (1963) |
+| Whispers (the female whisper is the same recording, pitched up) | Male conspiracy voices whispers (302) |
+| Child laughter | Kid giggle laugh (431); Happy child laughing (2265); Child laughing happily (2263); Kids playing and laughing (2261) |
+| Crying | Creature sad crying (465); Creature sobbing in fear (464); Lost kid sobbing (474) |
+| Moans, growls, ghost breath | Purgatory dark moaning and pain (293); Dark demon monster voice (288); Demon monster ritual voice (292); Creepy demon heavy breathing (2240); Terrifying Creature Breath (2234) |
+| Gasps, yelps, breathing | Female shocked gasp (965); Female astonished gasp (964); Female surprised gasp (968); Ah woman exclamation of pain (2205); Old male gasping breath (378); Child deep breath (2237); Deep child breathing and exhaling (2238); Strong breathing of a person (2232) |
+| Heartbeat | Human single heart beat (490) |
+| Floorboards, footsteps | Short creaking floorboard (176); Slow creaking floorboard (178); Creaking old floorboard (179); Fast creaking floorboard (177); Wooden floorboard creak (337); Footsteps on heels on the pavement (542) |
+| Doors opening and slamming | Scary wooden door opening (190); Creaky door open (195); Old church door open (193); Slamming a door (194); Door hard shut (196); Prison metal door close (201) |
+| Glass | Glass break with hammer thud (759); Sweeping glass debris (172) |
+| Chains (assembled from keys and metal tools) | Keys moving and clicking (2838); Metal tools search (831) |
+| Rocking chair (assembled) | Chair seat wood squeak (1016); Creaking old floorboard (179); Fast creaking floorboard (177) |
+| Furniture dragging, knocking | Wooden long sliding door (191); Heavy sliding door (1523); Small wood plank pile drop (3141) |
+| Bats | Bird movement while flying (2703); Small bird flutter (2694); Little bat squeak (314) |
+| Whooshes, hits, swells | Ghostly whoosh passing (2623); Air woosh (1489); Deep air woosh (2604); Hard horror hit drum (565); Horror impact (773); Brass strings suspense (671); Deep dark horror drum (557); Cinematic horror trailer long sweep (561); Cinematic whoosh deep impact (1143); Cinematic tension choir transition (662); Horror choir transition (660) |
+| Clock, chime, spark | Long clock gong (1067); Antique wood chime bell ring (1065); Clock knob spin (1062) |
+| Thunder, rain, wind | Close explosion thunder (1299); Thunder deep rumble (1296); Distant thunder explosion (1278); Rain loop (1250); Scary wind (1162) |
+| Wolves | Wolves at scary forest (2485) |
+| House ambience | Horror ambience (2482); Creepy tomb ambience (2500) |
+| Chase music (layered) | Cinematic action suspense (688); Tribal drumming ambience (572) |
+| Birds in the closing piece | Morning birds (2472) |
+
+The closing music (`audio/peace.m4a`) was composed and rendered for this project. If a recording cannot load, `src/game/synth.ts` plays a synthesised version.
+
+## Code libraries
+
+howler (MIT), yuka (MIT), three (MIT), gsap (GSAP standard licence, free to use), React, react-three-fiber, drei, postprocessing and zustand (MIT / Zlib).
+
 ## Made for this project
 
-The mansion exterior (`textures/mansion/`), the dead trees (`props/dead_tree_*.glb`), wallpaper pattern, candles, doors, windows, chains, trophies, books, garden, rain, sky, bats, dust, and every sound (synthesised live, no recordings).
+The mansion exterior (`textures/mansion/`), the dead trees (`props/dead_tree_*.glb`), wallpaper pattern, candles, doors, windows, chains, trophies, books, garden, rain, sky, bats and dust.

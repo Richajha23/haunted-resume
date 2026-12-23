@@ -1,8 +1,11 @@
 import * as THREE from 'three'
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { type AvatarAction, rt, bus } from './runtime'
+import { react, rt, bus, type Who } from './runtime'
+import { SeekBehavior, Vehicle, Vector3 as YV } from 'yuka'
+import { haunt, spiritsBusy } from './Spirits'
 import { doors, roomAt, corridor, roomDefs } from './layout'
+import { activeBoxes, resolve } from './collision'
 import { audio } from './audio'
 import { useGame } from '../state/store'
 import { softDot } from './textures'
@@ -13,7 +16,8 @@ import { GhostCharacter } from './Characters'
 // ------------------------------------------------------------------------------------------
 // The antagonist. She is a separate supernatural entity — never Richa.
 // States: hidden → watching | stalking | appearing | chasing → disappearing → cooldown → hidden
-// A director also fires smaller paranormal events with their own cooldowns so nothing stacks up.
+// She shares the stage with three others (Spirits.tsx). One director decides what happens next: it lets the house go
+// quiet, never repeats itself within a few events, never shows two of them at once, and never touches anyone who is reading.
 // ------------------------------------------------------------------------------------------
 
 type GState = 'hidden' | 'watching' | 'stalking' | 'appearing' | 'encounter' | 'chasing' | 'disappearing' | 'cooldown' | 'holding' | 'flying'
@@ -164,13 +168,6 @@ function insideRoom(d: (typeof doors)[number], depth: number): [number, number] 
   return [d.center[0], d.center[1] - depth]
 }
 
-/** Richa reacts: sets an avatar action and clears it again if nothing else replaced it. */
-function react(action: AvatarAction, ms: number) {
-  if (rt.action !== 'none' && rt.action !== 'listen' && action === 'listen') return
-  rt.action = action
-  setTimeout(() => rt.action === action && (rt.action = 'none'), ms)
-}
-
 function inCorr(x: number, z: number) {
   return x > corridor.minX + 0.4 && x < corridor.maxX - 0.4 && z > corridor.minZ + 0.5 && z < corridor.maxZ - 0.5
 }
@@ -206,10 +203,8 @@ export function Ghost() {
   }, [])
 
   // shadow figure that crosses the corridor + shadow under a door + figure outside a window
-  const shadowFig = useRef<THREE.Mesh>(null!)
   const underDoor = useRef<THREE.Mesh>(null!)
-  const windowFig = useRef<THREE.Mesh>(null!)
-  const fx = useRef({ cross: 0, crossZ: 0, crossDir: 1, under: 0, underDoor: '', win: 0, emerge: null as null | { from: [number, number]; to: [number, number] } })
+  const fx = useRef({ under: 0, underDoor: '', emerge: null as null | { from: [number, number]; to: [number, number] } })
   // the scripted door encounter: a sound behind a closed door -> she is standing inside -> lights die ->
   // she is gone -> Richa looks around -> she is right behind her -> Richa runs -> she follows, then vanishes
   const enc = useRef({ armed: '', done: false, step: 0 })
@@ -217,6 +212,15 @@ export function Ghost() {
 
   const scareT = useRef(0)
   const opNow = useRef(0)
+  const hist = useRef<string[]>([])
+  // steering for the hunt: she has weight, overshoots, swings back
+  const hunter = useMemo(() => {
+    const v = new Vehicle(), goal = new YV()
+    v.updateOrientation = false
+    v.maxForce = 14
+    v.steering.add(new SeekBehavior(goal))
+    return { v, goal }
+  }, [])
   const ai = useRef({
     state: 'hidden' as GState,
     t: 0,
@@ -246,7 +250,7 @@ export function Ghost() {
       setState('watching', 3)
     })
     // lets tests (and curious devs) trigger any event: bus.emit('ghost-event', 'chase')
-    const off3 = bus.on('ghost-event', (name: string) => (name === 'encounter' ? startEncounter('', true) : run(name)))
+    const off3 = bus.on('ghost-event', (name: string) => (name === 'encounter' ? startEncounter('', true) : run(name, true)))
     const off4 = bus.on('door-opened', (id: string) => startEncounter(id))
     // she seizes Richa during the escape, and lets go when the visitor pulls her free
     const off5 = bus.on('ghost-hold', (p: { x: number; z: number }) => {
@@ -280,7 +284,10 @@ export function Ghost() {
     a.lookedAt = 0
     rt.ghost.state = s
     if (s === 'chasing') useGame.getState().setChase(true)
-    if (s !== 'chasing' && useGame.getState().chase) useGame.getState().setChase(false)
+    if (s !== 'chasing' && useGame.getState().chase) {
+      useGame.getState().setChase(false)
+      if (rt.richa.state !== 'following' && rt.richa.state !== 'grabbed') audio.bed('chase', 0, 3)
+    }
   }
 
   function canSee(x: number, z: number, cone = 0.75) {
@@ -304,38 +311,96 @@ export function Ghost() {
       ;(a as any).firstSeen = true
       return run('watch')
     }
-    if (ok('watch')) options.push(['watch', 6])
-    if (ok('stalk') && intensity !== 'low' && inCorridor) options.push(['stalk', 4])
-    if (ok('appear') && intensity !== 'low') options.push(['appear', 4])
-    if (ok('behind') && intensity !== 'low' && set.jumpScares && g.discovered.length >= 2) options.push(['behind', intensity === 'extreme' ? 2.5 : 1.4])
-    if (ok('chase') && set.chases && intensity !== 'low' && inCorridor && g.discovered.length >= 1 && a.chaseCooldown <= 0 && p.z < -3 && p.z > -36) options.push(['chase', intensity === 'extreme' ? 3 : 1.6])
-    if (ok('distantScream') && intensity !== 'low') options.push(['distantScream', 1.2])
-    // she flies through the air, here and there, across the hallway or around the room you are in
-    if (ok('fly')) options.push(['fly', intensity === 'low' ? 3 : 6])
-    for (const e of ['shadowCross', 'chandelier', 'portrait', 'footsteps', 'chair', 'window', 'flicker', 'underDoor', 'whisper', 'lightning']) {
-      if (ok(e)) options.push([e, 1.4])
+    const add = (name: string, w: number) => {
+      // what happened lately does not happen again
+      if (ok(name) && !hist.current.includes(name)) options.push([name, w])
     }
-    if (room === 1 && ok('mirror')) options.push(['mirror', 2])
-    const total = options.reduce((s, o) => s + o[1], 0)
-    let r = Math.random() * total
-    let pick = options[0]?.[0]
-    for (const o of options) {
-      r -= o[1]
-      if (r <= 0) {
-        pick = o[0]
-        break
-      }
+    const low = intensity === 'low', far = 1 + g.seals.length * 0.12
+    add('watch', 3)
+    if (!low && inCorridor) add('stalk', 2)
+    if (!low) add('appear', 2)
+    if (!low && set.jumpScares && g.discovered.length >= 2) add('behind', (intensity === 'extreme' ? 2 : 1) * far)
+    if (set.chases && !low && inCorridor && g.discovered.length >= 1 && a.chaseCooldown <= 0 && p.z < -3 && p.z > -36) add('chase', intensity === 'extreme' ? 3 : 1.7)
+    add('fly', low ? 2 : 2.4)
+    // the others
+    add('girl:end', 3)
+    add('girl:cross', 2)
+    add('girl:door', 2)
+    add('girl:mirror', 9)
+    add('girl:window', 2)
+    add('widow:rock', low ? 2 : 4.5)
+    if (!low) {
+      add('shadow:follow', 3.4 * far)
+      add('shadow:door', 2)
+      add('shadow:cross', 1.4)
+      add('shadow:window', 2)
+      add('widow:mirror', 4)
+      add('widow:door', 1.6)
+      add('widow:window', 1.4)
+      if (set.jumpScares && g.discovered.length >= 1) add('shadow:behind', 1.8 * far)
     }
-    if (pick) run(pick)
+    // the house itself
+    for (const e of ['chandelier', 'portrait', 'footsteps', 'chair', 'wheelchair', 'rocker', 'flicker', 'underDoor', 'whisper', 'lightning', 'laughter', 'crying', 'upstairs', 'chains', 'glass', 'knock', 'wolf', 'clock']) add(e, 0.8)
+    if (!low) {
+      add('distantScream', 0.9)
+      add('doorSlam', 2.2)
+      add('lightsOut', 1.5 * far)
+      if (inCorridor) add('batsRush', 1.5)
+    }
+    // some are impossible from where she stands; draw again until one works
+    for (let n = 0; n < 7 && options.length; n++) {
+      let r = Math.random() * options.reduce((q, o) => q + o[1], 0), i = 0
+      while (i < options.length - 1 && (r -= options[i][1]) > 0) i++
+      const [name] = options.splice(i, 1)[0]
+      if (run(name) === false) continue
+      hist.current = [name, ...hist.current].slice(0, 7)
+      return
+    }
   }
 
-  function run(name: string) {
+  /** the breath before it happens: everything goes quiet, the torch falters, then the scare, if she is still there */
+  function hush(sec: number, then: () => void) {
+    audio.silence(sec + 0.25, 3)
+    rt.flashFlicker = Math.max(rt.flashFlicker, 0.25)
+    ai.current.next = Math.max(ai.current.next, sec + 4)
+    setTimeout(() => {
+      const g = useGame.getState()
+      if (g.phase !== 'game' || g.panel || g.paused || g.mapOpen || g.settingsOpen || rt.frozen || rt.cine || spiritsBusy() || !['hidden', 'cooldown'].includes(ai.current.state)) return
+      then()
+    }, sec * 1000)
+  }
+  /** somewhere she cannot see: the middle of a nearby room whose door is shut, else a few metres into the dark */
+  function elsewhere(y = 1.2) {
+    const p = rt.player, here = roomAt(p.x, p.z)
+    const c = roomDefs.filter((d) => d.id !== here && Math.hypot(d.center[0] - p.x, d.center[1] - p.z) < 13)
+    const d = c[Math.floor(Math.random() * c.length)]
+    return d ? { x: d.center[0], y, z: d.center[1] } : { x: p.x - rt.camDir.x * 7, y, z: p.z - rt.camDir.z * 7 }
+  }
+
+  function run(name: string, now = false): boolean | void {
     const a = ai.current
     const g = useGame.getState()
     const p = rt.player
     const gh = rt.ghost
     const cd = (n: string, s: number) => (a.eventCd[n] = s)
     const at = (x: number, z: number, y = 1) => ({ x, y, z })
+    const m = name.match(/^(girl|shadow|widow):(\w+)$/)
+    if (m) {
+      const go = () => haunt(m[1] as Who, m[2])
+      if (m[2] === 'behind') {
+        // she must be able to be surprised: check the room behind her first
+        if (!go()) return false
+        audio.silence(2.4, 4)
+        setTimeout(() => audio.play('breathGhost', { at: { x: rt.spirits.shadow.pos.x, y: 1.7, z: rt.spirits.shadow.pos.z }, vol: 0.8, near: 1.2 }), 1100)
+      } else if (!go()) return false
+      cd(name, m[2] === 'follow' || m[2] === 'rock' ? 70 : 50)
+      return
+    }
+    if ((name === 'behind' || name === 'chase') && !now) {
+      hush(1.5, () => run(name, true))
+      cd(name, 20)
+      return
+    }
     switch (name) {
       case 'watch': {
         // silhouette at the far end of the hallway, or in the doorway of the room you are in
@@ -343,15 +408,16 @@ export function Ghost() {
         if (room === 0) {
           const ahead = rt.camDir.z < 0
           const z = ahead ? Math.max(-37, p.z - 11) : Math.min(1.2, p.z + 11)
-          if (Math.abs(z - p.z) < 5) return run('footsteps')
+          if (Math.abs(z - p.z) < 5) return false
           gh.pos.set(THREE.MathUtils.clamp(p.x * 0.3, -1.2, 1.2), 0, z)
         } else {
           const d = doors.find((d) => d.room === room)!
-          if ((rt.doorAngle[d.id] ?? 0) < 0.5) return run('whisper')
+          if ((rt.doorAngle[d.id] ?? 0) < 0.5) return false
           gh.pos.set(d.center[0] > 0 ? 0.9 : d.center[0] < 0 ? -0.9 : 0, 0, d.center[1] + (d.id === 'd8' ? 1.2 : 0))
         }
         audio.whisper(at(gh.pos.x, gh.pos.z, 1.6), 0.35)
         setState('watching', 6 + Math.random() * 3)
+        setTimeout(() => ai.current.state === 'watching' && canSee(gh.pos.x, gh.pos.z, 0.8) && react('startle', 900), 900)
         if (Math.random() < 0.6) audio.wail(at(gh.pos.x, gh.pos.z, 1.6), 0.45)
         cd('watch', 22)
         break
@@ -389,7 +455,7 @@ export function Ghost() {
       case 'stalk': {
         const back = new THREE.Vector3(-rt.camDir.x, 0, -rt.camDir.z).normalize().multiplyScalar(7)
         const x = THREE.MathUtils.clamp(p.x + back.x, -1.4, 1.4), z = THREE.MathUtils.clamp(p.z + back.z, -37, 1.5)
-        if (!inCorr(x, z)) return run('footsteps')
+        if (!inCorr(x, z)) return false
         gh.pos.set(x, 0, z)
         setState('stalking', 9)
         cd('stalk', 60)
@@ -400,8 +466,7 @@ export function Ghost() {
         const room = roomAt(p.x, p.z)
         const cands = doors.filter((d) => !d.locked && !d.exit && d.room !== room && (rt.doorAngle[d.id] ?? 0) > 0.5 && Math.hypot(d.center[0] - p.x, d.center[1] - p.z) < 12)
         if (!cands.length) {
-          // doors are only ever opened or closed by the visitor
-          return run('whisper')
+          return false
         } else {
           // she slowly emerges out of the dark room toward the open doorway
           const d = cands[Math.floor(Math.random() * cands.length)]
@@ -420,7 +485,7 @@ export function Ghost() {
         // suddenly right behind her
         const back = new THREE.Vector3(-rt.camDir.x, 0, -rt.camDir.z).normalize().multiplyScalar(1.5)
         const x = p.x + back.x, z = p.z + back.z
-        if (roomAt(x, z) !== roomAt(p.x, p.z)) return run('whisper')
+        if (roomAt(x, z) !== roomAt(p.x, p.z)) return false
         gh.pos.set(x, 0, z)
         fx.current.emerge = null
         setState('appearing', 1.4)
@@ -435,6 +500,7 @@ export function Ghost() {
       }
       case 'chase': {
         setState('chasing', 16)
+        audio.bed('chase', 0.5, 1.2)
         rt.lightsFlicker = 1
         audio.sting(0.35)
         audio.wail(at(gh.pos.x, gh.pos.z, 1.6), 0.7)
@@ -444,23 +510,100 @@ export function Ghost() {
         g.notify('RUN', 'Hold SHIFT and get inside any room.')
         break
       }
-      case 'shadowCross': {
-        const z = p.z + (rt.camDir.z < 0 ? -6 : 6)
-        if (!inCorr(0, z)) return
-        fx.current.cross = 1.6
-        fx.current.crossZ = z
-        fx.current.crossDir = Math.random() < 0.5 ? 1 : -1
-        audio.footstep(at(0, z, 0), 0.4, true)
-        cd('shadowCross', 45)
+      case 'doorSlam': {
+        // only ever a room she is not in, so a door never traps her; Richa's way out stays clear too
+        const open = doors.filter((d) => g.doors[d.id] && !d.exit && !d.locked && roomAt(p.x, p.z) !== d.room && (rt.doorAngle[d.id] ?? 0) > 0.9 && Math.hypot(d.center[0] - p.x, d.center[1] - p.z) > 2.4 && Math.hypot(d.center[0] - p.x, d.center[1] - p.z) < 15)
+        if (!open.length || rt.richa.state === 'following' || rt.richa.state === 'grabbed') return false
+        const d = open[Math.floor(Math.random() * open.length)]
+        hush(0.9, () => {
+          if (roomAt(rt.player.x, rt.player.z) === d.room || Math.hypot(d.center[0] - rt.player.x, d.center[1] - rt.player.z) < 1.8) return
+          rt.slam[d.id] = true
+          useGame.getState().setDoor(d.id, false)
+        })
+        cd('doorSlam', 45)
         break
       }
-      case 'doorClose': {
-        const open = doors.filter((d) => g.doors[d.id] && !d.exit && Math.hypot(d.center[0] - p.x, d.center[1] - p.z) > 3.5 && roomAt(p.x, p.z) !== d.room)
-        if (!open.length) return
-        const d = open[Math.floor(Math.random() * open.length)]
-        g.setDoor(d.id, false)
-        setTimeout(() => audio.slam(at(d.center[0], d.center[1])), 450)
-        cd('doorClose', 50)
+      case 'lightsOut': {
+        audio.play('spark', { at: at(p.x, p.z - 2, 2.4), vol: 0.9 })
+        audio.silence(2.6, 4)
+        rt.blackout = 3.4
+        setTimeout(() => {
+          const f = Math.random() < 0.5 ? 1 : -1
+          for (let i = 0; i < 4; i++) setTimeout(() => audio.footstep(at(rt.player.x + rt.camDir.x * f * (4.5 - i), rt.player.z + rt.camDir.z * f * (4.5 - i), 0), 0.6, true), i * 430)
+        }, 900)
+        setTimeout(() => react('startle', 900), 300)
+        cd('lightsOut', 80)
+        break
+      }
+      case 'batsRush':
+        if (roomAt(p.x, p.z) !== 0) return false
+        bus.emit('bats-rush')
+        cd('batsRush', 90)
+        break
+      case 'laughter':
+        audio.play('laugh', { at: elsewhere(1.1), vol: 1.1, near: 3, echo: 1.6 })
+        setTimeout(() => react('listen', 2400), 700)
+        cd('laughter', 50)
+        break
+      case 'crying': {
+        const c = elsewhere(1)
+        audio.play('cry', { at: c, vol: 1.1, near: 3, echo: 1.6 })
+        audio.play('cry', { at: c, vol: 0.9, near: 3, echo: 1.6, delay: 4.2 })
+        setTimeout(() => react('listen', 2600), 900)
+        cd('crying', 55)
+        break
+      }
+      case 'upstairs': {
+        // someone walks across the floor above
+        const dir = Math.random() < 0.5 ? 1 : -1, x0 = p.x - dir * 3
+        for (let i = 0; i < 7; i++) audio.play('stepGhost', { at: at(x0 + dir * i * 0.9, p.z - 1.5, 5), vol: 1.1, near: 3, delay: i * 0.62, rate: 0.8, far: true })
+        audio.play('creak', { at: at(x0 + dir * 5, p.z - 1.5, 4.6), vol: 0.9, delay: 3.4 })
+        setTimeout(() => react('listen', 2600), 1200)
+        cd('upstairs', 55)
+        break
+      }
+      case 'chains': {
+        // it comes from where Richa is held
+        audio.play('chain', { at: { x: 0, y: 2.5, z: Math.min(p.z - 6, -40) }, vol: 1.2, near: 6, echo: 2 })
+        audio.play('chain', { at: { x: 0, y: 2.5, z: Math.min(p.z - 6, -40) }, vol: 1, near: 6, echo: 2, delay: 2.4 })
+        cd('chains', 50)
+        break
+      }
+      case 'glass':
+        audio.play('glass', { at: elsewhere(1), vol: 1, near: 3.5, echo: 1.4 })
+        react('startle', 800)
+        cd('glass', 80)
+        break
+      case 'knock': {
+        const c = doors.filter((d) => !g.doors[d.id] && !d.exit && d.id !== 'entrance' && Math.hypot(d.center[0] - p.x, d.center[1] - p.z) < 7)[0]
+        if (!c) return false
+        for (let i = 0; i < 3; i++) audio.play('knock', { at: at(c.center[0], c.center[1], 1.3), vol: 0.8, delay: i * 0.5, rate: 0.75 })
+        setTimeout(() => react('listen', 2400), 700)
+        cd('knock', 60)
+        break
+      }
+      case 'wolf':
+        audio.play('wolf', { at: at(p.x + 14, p.z, 1), vol: 0.9, near: 9, far: true })
+        cd('wolf', 120)
+        break
+      case 'clock':
+        if (roomAt(p.x, p.z) !== 0) return false
+        audio.play('clock', { at: at(-1.55, -16.3, 1.6), vol: 0.8, near: 4, echo: 1.4 })
+        cd('clock', 120)
+        break
+      case 'wheelchair':
+        if (Math.abs(p.z + 25.6) > 9 || roomAt(p.x, p.z) !== 0) return false
+        bus.emit('wheelchair')
+        cd('wheelchair', 80)
+        break
+      case 'rocker': {
+        // the chair moves; nobody is in it
+        const here = roomAt(p.x, p.z), id = here === 1 ? 'bedroom' : here === 0 && Math.abs(p.z + 18.4) < 9 ? 'hall' : null
+        if (!id) return false
+        rt.rock[id].amp = 1.4
+        const c = id === 'hall' ? at(1.3, -18.4, 0.3) : at(-7.9, -8.6, 0.3)
+        for (let i = 0; i < 4; i++) audio.play('rock', { at: c, vol: 0.8 - i * 0.15, delay: 0.2 + i * 1.95 })
+        cd('rocker', 60)
         break
       }
       case 'chandelier':
@@ -468,10 +611,9 @@ export function Ghost() {
         cd('chandelier', 60)
         break
       case 'portrait':
-        if (Math.abs(p.z + 18) < 7 && roomAt(p.x, p.z) === 0) {
-          bus.emit('portrait')
-          cd('portrait', 60)
-        }
+        if (Math.abs(p.z + 18) >= 7 || roomAt(p.x, p.z) !== 0) return false
+        bus.emit('portrait')
+        cd('portrait', 60)
         break
       case 'footsteps': {
         const back = new THREE.Vector3(-rt.camDir.x, 0, -rt.camDir.z).normalize()
@@ -483,17 +625,9 @@ export function Ghost() {
         break
       }
       case 'chair':
-        if (Math.abs(p.z + 10) < 9) {
-          bus.emit('chair')
-          cd('chair', 70)
-        }
-        break
-      case 'window':
-        if (p.z < -20 && roomAt(p.x, p.z) === 0) {
-          fx.current.win = 2.2
-          bus.emit('lightning')
-          cd('window', 70)
-        }
+        if (Math.abs(p.z + 10) >= 9 || roomAt(p.x, p.z) !== 0) return false
+        bus.emit('chair')
+        cd('chair', 70)
         break
       case 'flicker':
         rt.flashFlicker = 1.2
@@ -502,7 +636,7 @@ export function Ghost() {
         break
       case 'underDoor': {
         const closed = doors.filter((d) => !g.doors[d.id] && !d.locked && !d.exit && Math.hypot(d.center[0] - p.x, d.center[1] - p.z) < 8)
-        if (!closed.length) return
+        if (!closed.length) return false
         const d = closed[Math.floor(Math.random() * closed.length)]
         fx.current.under = 2.4
         fx.current.underDoor = d.id
@@ -637,6 +771,11 @@ export function Ghost() {
       setState('disappearing')
     }
 
+    if (rt.cine) {
+      // Escape.tsx places her; here she is only drawn
+      a.state = 'hidden'
+      a.t = 0
+    }
     const toP = new THREE.Vector3(p.x - gh.pos.x, 0, p.z - gh.pos.z)
     const dist = toP.length()
     gh.dist = dist
@@ -657,11 +796,12 @@ export function Ghost() {
             a.next = Math.max(a.next, 12)
           }
         }
-        if (!reading && !rt.frozen && !a.ending) {
+        if (!reading && !rt.frozen && !a.ending && !spiritsBusy()) {
           const pace = set.intensity === 'extreme' ? 1.7 : set.intensity === 'low' ? 0.55 : 1
           a.next -= dt * pace
           if (a.next <= 0) {
-            a.next = 9 + Math.random() * 9
+            // uneven on purpose: long lulls, now and then two in a row
+            a.next = Math.random() < 0.18 ? 4 + Math.random() * 3 : 10 + Math.random() * 11
             pickEvent()
           }
         }
@@ -777,6 +917,7 @@ export function Ghost() {
             let z = THREE.MathUtils.clamp(p.z + back.z * 9, -37, 1.4)
             if (Math.abs(z - p.z) < 5) z = p.z + (p.z < -18 ? -8 : 8)
             gh.pos.set(0, 0, THREE.MathUtils.clamp(z, -37, 1.4))
+            hunter.v.velocity.set(0, 0, 0)
             rt.action = 'lookback'
             setTimeout(() => rt.action === 'lookback' && (rt.action = 'none'), 900)
             if (set.jumpScares) audio.sting(0.45)
@@ -786,7 +927,12 @@ export function Ghost() {
         targetOpacity = 1
         gh.yaw = Math.atan2(toP.x, toP.z)
         const speed = set.intensity === 'extreme' ? 3.9 : 3.4
-        gh.pos.addScaledVector(toP.clone().normalize(), speed * dt)
+        hunter.goal.set(p.x, 0, p.z)
+        hunter.v.maxSpeed = speed
+        hunter.v.position.set(gh.pos.x, 0, gh.pos.z)
+        hunter.v.update(dt)
+        const [hx, hz] = resolve(hunter.v.position.x, hunter.v.position.z, 0.2, activeBoxes())
+        gh.pos.set(hx, 0, hz)
         a.stepAcc += speed * dt
         if (a.stepAcc > 1.1) {
           a.stepAcc = 0
@@ -812,6 +958,7 @@ export function Ghost() {
     }
 
     // fade in / out
+    if (rt.cine) targetOpacity = gh.state === 'hidden' ? 0 : 1
     const cur = opNow.current
     const speedF = a.state === 'appearing' ? 8 : a.state === 'disappearing' ? 3 : 3.5
     const op = cur + (targetOpacity - cur) * Math.min(1, dt * speedF)
@@ -848,7 +995,7 @@ export function Ghost() {
     } else scareT.current = 0
 
     // smoke where she fades
-    smokeMat.opacity = a.state === 'disappearing' ? 0.5 * (1 - a.t / 0.7) : op * 0.18
+    smokeMat.opacity = a.state === 'disappearing' ? 0.5 * (1 - a.t / 0.7) : op * (rt.cine ? 0.06 : 0.18)
     smoke.current.position.copy(group.current.position)
     smoke.current.rotation.y += dt * 0.6
 
@@ -856,18 +1003,13 @@ export function Ghost() {
     const vis = gh.visible ? 1 : 0
     const prox = vis * THREE.MathUtils.clamp(1 - dist / 14, 0, 1)
     const chaseK = a.state === 'chasing' ? 1 : 0
-    rt.fear += (Math.max(prox, chaseK) - rt.fear) * Math.min(1, dt * 1.5)
-    audio.heartbeat(60 + rt.fear * 90, 0.15 + rt.fear * 0.75)
-    audio.setBreath(chaseK * (rt.running ? 1 : 0.6))
+    const press = Math.max(prox, chaseK, rt.dread * 0.85, rt.cine ? rt.fear : 0)
+    if (!rt.cine) rt.fear += (press - rt.fear) * Math.min(1, dt * 1.5)
+    audio.heartbeat(60 + rt.fear * 90, rt.fear < 0.08 ? 0 : 0.12 + rt.fear * 0.75)
+    audio.setBreath(Math.max(chaseK * (rt.running ? 1 : 0.7), (rt.fear - 0.25) * 0.8, rt.running && rt.speed > 3.5 ? 0.3 : 0))
 
     // --- secondary visual events ---
     const F = fx.current
-    if (F.cross > 0) {
-      F.cross -= dt
-      const k = 1 - F.cross / 1.6
-      shadowFig.current.visible = true
-      shadowFig.current.position.set(-2 + k * 4 * (F.crossDir > 0 ? 1 : -1) + (F.crossDir > 0 ? 0 : 4), 1.1, F.crossZ)
-    } else shadowFig.current.visible = false
     if (F.under > 0) {
       F.under -= dt
       const d = doors.find((x) => x.id === F.underDoor)!
@@ -878,10 +1020,6 @@ export function Ghost() {
       else underDoor.current.position.set(d.center[0] + along, 0.012, d.center[1])
       underDoor.current.rotation.z = Math.abs(d.center[0]) > 1 ? Math.PI / 2 : 0
     } else underDoor.current.visible = false
-    if (F.win > 0) {
-      F.win -= dt
-      windowFig.current.visible = F.win > 0.4 && F.win < 2.0
-    } else windowFig.current.visible = false
   })
 
   return (
@@ -892,17 +1030,9 @@ export function Ghost() {
         </Suspense>
       </Boundary>
       <points ref={smoke} geometry={smokeGeo} material={smokeMat} />
-      <mesh ref={shadowFig} visible={false} rotation={[0, Math.PI / 2, 0]}>
-        <planeGeometry args={[0.6, 2.0]} />
-        <meshBasicMaterial color="#000" transparent opacity={0.75} depthWrite={false} side={THREE.DoubleSide} />
-      </mesh>
       <mesh ref={underDoor} visible={false} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[0.35, 0.22]} />
         <meshBasicMaterial color="#000" transparent opacity={0.85} depthWrite={false} />
-      </mesh>
-      <mesh ref={windowFig} visible={false} position={[1.86, 2.35, -29.3]} rotation={[0, -Math.PI / 2, 0]}>
-        <planeGeometry args={[0.38, 1.3]} />
-        <meshBasicMaterial color="#000" transparent opacity={0.9} depthWrite={false} />
       </mesh>
     </>
   )

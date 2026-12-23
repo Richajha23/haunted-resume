@@ -207,6 +207,7 @@ export function MirrorGlass({ w, h, room, interact }: { w: number; h: number; ro
     const g = new THREE.ShapeGeometry(shape, 48)
     const r = new Reflector(g, { textureWidth: 420, textureHeight: 640, clipBias: 0.003, color: 0x6f7a80, multisample: 0 })
     r.userData.interact = interact
+    r.camera.layers.enable(1) // the glass also shows what is not in the room
     return r
   }, [])
   useEffect(() => () => glass.dispose(), [])

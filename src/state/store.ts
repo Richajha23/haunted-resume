@@ -62,6 +62,9 @@ type State = {
   scare: string | null
   escaped: boolean
   loaded: boolean
+  /** the filmed escape: 1 = running, 2 = the closing words are on screen */
+  finale: 0 | 1 | 2
+  setFinale: (v: 0 | 1 | 2) => void
   setPhase: (p: Phase) => void
   setSetting: <K extends keyof Settings>(k: K, v: Settings[K]) => void
   discover: (room: number) => void
@@ -112,6 +115,8 @@ export const useGame = create<State>()(
       scare: null,
       escaped: false,
       loaded: false,
+      finale: 0,
+      setFinale: (v) => set({ finale: v }),
       setPhase: (p) => set({ phase: p }),
       setSetting: (k, v) => set({ settings: { ...get().settings, [k]: v } }),
       discover: (room) => {

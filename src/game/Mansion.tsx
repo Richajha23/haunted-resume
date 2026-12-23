@@ -10,6 +10,7 @@ import { Prop } from './Props'
 import { VLight } from './lights'
 import { StormWindow, paintingTex } from './Decor'
 import { Garden } from './Garden'
+import { RockingChair, Wheelchair } from './Furniture'
 import { audio } from './audio'
 import { useGame } from '../state/store'
 
@@ -150,10 +151,45 @@ function Chandelier({ pos, light = true }: { pos: [number, number, number]; ligh
   )
 }
 
+/** eye positions in each painting (u, v from the bottom left), found by looking at them */
+const EYES: Record<number, [number, number, number, number]> = {
+  4: [0.42, 0.565, 0.55, 0.565], 9: [0.45, 0.57, 0.58, 0.57], 13: [0.42, 0.565, 0.57, 0.565], 21: [0.43, 0.565, 0.57, 0.565], 27: [0.44, 0.57, 0.55, 0.57],
+}
+/** the painted irises slide toward whoever is looking */
+function watching(m: THREE.MeshStandardMaterial, seed: number, gaze: { value: THREE.Vector2 }) {
+  const e = EYES[seed]
+  if (!e) return
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.gaze = gaze
+    sh.uniforms.eyes = { value: new THREE.Vector4(...e) }
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec2 gaze; uniform vec4 eyes;').replace('#include <map_fragment>', `
+      vec2 q = vMapUv;
+      vec2 a = (q - eyes.xy) / vec2(.034, .016), b = (q - eyes.zw) / vec2(.034, .016);
+      float w = exp(-dot(a, a)) + exp(-dot(b, b));
+      diffuseColor *= texture2D(map, q - gaze * vec2(.017, .006) * w);`)
+  }
+  m.customProgramCacheKey = () => 'watching'
+}
+
 function Portrait({ pos, rotY, seed, haunted = false }: { pos: [number, number, number]; rotY: number; seed: number; haunted?: boolean }) {
-  const mat = useRef<THREE.MeshStandardMaterial>(null!)
+  const mat = useRef<THREE.MeshStandardMaterial>(null as any)
   const calm = useMemo(() => paintingTex(String(seed)), [seed])
   const scream = useMemo(() => paintingTex(seed + 's'), [seed])
+  const gaze = useMemo(() => ({ value: new THREE.Vector2() }), [])
+  const own = useMemo(() => {
+    const m = new THREE.MeshStandardMaterial({ map: calm, roughness: 0.45 })
+    watching(m, seed, gaze)
+    return m
+  }, [])
+  mat.current = own
+  const [cs, sn] = useMemo(() => [Math.cos(rotY), Math.sin(rotY)], [rotY])
+  useFrame((_, dt) => {
+    const dx = rt.camPos.x - pos[0], dy = rt.camPos.y - pos[1], dz = rt.camPos.z - pos[2]
+    const lx = dx * cs - dz * sn, lz = Math.max(0.4, dx * sn + dz * cs)
+    const k = 1 - Math.exp(-dt * 2.2) // a moment late, like someone who was already looking
+    gaze.value.x += (THREE.MathUtils.clamp((lx / lz) * 0.9, -1, 1) - gaze.value.x) * k
+    gaze.value.y += (THREE.MathUtils.clamp(dy / lz, -1, 1) - gaze.value.y) * k
+  })
   useEffect(() => {
     if (!haunted) return
     return bus.on('portrait', () => {
@@ -169,9 +205,8 @@ function Portrait({ pos, rotY, seed, haunted = false }: { pos: [number, number, 
   return (
     <group position={pos} rotation={[0, rotY, 0]}>
       <Prop name="hanging_picture_frame_01" scale={[1.45, 1.38, 2]} tint="#c9a96a" shadow={false} />
-      <mesh position={[0, 0, 0.034]}>
+      <mesh position={[0, 0, 0.034]} material={own}>
         <planeGeometry args={[0.7, 0.98]} />
-        <meshStandardMaterial ref={mat} map={calm} roughness={0.45} />
       </mesh>
     </group>
   )
@@ -273,8 +308,8 @@ function HallFurniture() {
     <group>
       <Prop name="vintage_grandfather_clock_01" pos={[-1.55, 0, -16.3]} rot={[0, Math.PI / 2, 0]} scale={0.95} />
       <Prop name="GothicCommode_01" pos={[1.58, 0, -10]} rot={[0, -Math.PI / 2, 0]} scale={0.95} tint="#b5a698" />
-      <Prop name="wheelchair_01" pos={[-1.25, 0, -25.6]} rot={[0, 1.1, 0]} scale={0.95} />
-      <Prop name="Rockingchair_01" pos={[1.3, 0, -18.4]} rot={[0, -1.2, 0]} />
+      <Wheelchair />
+      <RockingChair id="hall" />
     </group>
   )
 }
