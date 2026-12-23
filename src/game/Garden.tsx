@@ -205,17 +205,11 @@ export function Garden() {
   const side = useRef<THREE.Group>(null!)
   const { scene } = useThree()
   const moon = useMemo(() => new THREE.SpotLight('#a8c0e6', 0, 60, 1.05, 0.9, 1), [])
-  useEffect(() => {
-    // compile and upload while the loading screen is still up, so the door never hitches
-    root.current.visible = true
-    const id = setTimeout(() => root.current && (root.current.visible = false), 1200)
-    return () => clearTimeout(id)
-  }, [])
-  const warm = useRef(0)
-  useFrame((s, dt) => {
+  const night = useRef<THREE.Group>(null!)
+  useFrame((s) => {
     sky.uniforms.t.value = s.clock.elapsedTime
     sky.uniforms.flash.value = rt.lightning
-    if ((warm.current += dt) < 1.3) return
+    if (!useGame.getState().loaded) return // drawn behind the loading screen, so the door never hitches
     const front = (rt.doorAngle['entrance'] ?? 0) > 0.01, back = (rt.doorAngle['exit'] ?? 0) > 0.01
     const z = rt.player.z
     const on = front || back || z > 2.1 || z < -50.1
@@ -225,6 +219,8 @@ export function Garden() {
       const south = z > -20 && (front || z > 0)
       side.current.position.z = south ? 2.13 : -50.13
       side.current.rotation.y = south ? Math.PI : 0
+      night.current.position.copy(side.current.position)
+      night.current.rotation.copy(side.current.rotation)
     }
     const out = on ? THREE.MathUtils.smoothstep(z > -20 ? z - 0.6 : -z - 48.6, 0, 3) : 0
     if (f) {
@@ -239,17 +235,23 @@ export function Garden() {
   })
   const low = useGame((s) => s.settings.graphics === 'low')
   return (
-    <group ref={root}>
-      <group ref={side} position={[0, 0, -50.13]}>
-        <Grounds />
+    <>
+      {/* the moon stays in the scene, dark, when the garden is hidden: a light that comes and goes makes the
+          browser rebuild every shader in the house */}
+      <group ref={night} position={[0, 0, -50.13]}>
         <primitive object={moon} position={[7, 13, -17]} />
         <primitive object={moon.target} position={[-0.5, 0, -5]} />
+      </group>
+      <group ref={root}>
+      <group ref={side} position={[0, 0, -50.13]}>
+        <Grounds />
         <mesh material={sky} frustumCulled={false} renderOrder={-1}>
           <sphereGeometry args={[55, 32, 20]} />
         </mesh>
       </group>
       {!low && <Rain />}
-    </group>
+      </group>
+    </>
   )
 }
 useGLTF.preload('/models/props/dead_tree_0.glb')

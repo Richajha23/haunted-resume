@@ -91,7 +91,7 @@ export function Richa() {
     const a = rt.player, b = rt.richa.pos, L = rt.link
     L.k = k
     const s = Math.min(1, rt.speed / 3)
-    L.at.set((a.x + b.x) / 2, 0.92 + Math.sin(t * 11) * 0.03 * s, (a.z + b.z) / 2)
+    L.at.set((a.x + b.x) / 2, 0.8 + Math.sin(t * 11) * 0.03 * s, (a.z + b.z) / 2)
     // the hands trail a little behind the bodies when they run
     L.at.x += Math.sin(rt.playerYaw) * 0.06 * s
     L.at.z += Math.cos(rt.playerYaw) * 0.06 * s

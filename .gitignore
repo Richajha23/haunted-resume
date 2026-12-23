@@ -1,6 +1,12 @@
 node_modules
 dist
 .DS_Store
-.claude
+.claude/*
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/horror-spatial-audio/
+!.claude/skills/horror-sound-design/
+!.claude/skills/ghost-behaviour/
+!.claude/skills/cinematic-horror-sequence/
 .env
 .vercel

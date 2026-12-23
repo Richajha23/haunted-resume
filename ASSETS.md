@@ -97,6 +97,8 @@ Each recording is listed by its title and Mixkit number at https://mixkit.co/fre
 | Chase music (layered) | Cinematic action suspense (688); Tribal drumming ambience (572) |
 | Birds in the closing piece | Morning birds (2472) |
 
+Every take was brought to a common loudness (ITU-R BS.1770): screams and stings about -9.5 LUFS, voices -13 to -14, clock chime -19, footsteps about -20. The beds are set in `BED` in `src/game/audio.ts`, and a limiter keeps the output below full scale.
+
 The closing music (`audio/peace.m4a`) was composed and rendered for this project. If a recording cannot load, `src/game/synth.ts` plays a synthesised version.
 
 ## Code libraries

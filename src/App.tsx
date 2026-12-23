@@ -20,7 +20,7 @@ function Loader() {
   const loaded = useGame((s) => s.loaded)
   const [p, setP] = useState(0)
   useEffect(() => {
-    const id = setInterval(() => setP((x) => Math.max(x, Math.min(99, 4 + rt.load * 95))), 120)
+    const id = setInterval(() => setP((x) => Math.max(x, Math.min(99, 4 + rt.load * 45 + rt.prepared * 50))), 120)
     return () => clearInterval(id)
   }, [])
   if (loaded) return null

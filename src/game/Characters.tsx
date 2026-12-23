@@ -5,10 +5,11 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { useGLTF } from '@react-three/drei'
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js'
-import { Gait, Pose, Rig, clamp, damp, smooth, v } from './rig'
+import { N, Gait, Pose, Rig, clamp, damp, smooth, v } from './rig'
 import { Mixer, clipSpeed, hasClip, loadMotion } from './motion'
 import { rt, type Who } from './runtime'
 import { avatarRefs } from './refs'
+import { Face, Spasm, type Shape } from './acting'
 import { useGame } from '../state/store'
 
 const SIDES = ['Left', 'Right'] as const
@@ -24,7 +25,7 @@ float n3(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
              mix(mix(h31(i+vec3(0,0,1)),h31(i+vec3(1,0,1)),f.x),mix(h31(i+vec3(0,1,1)),h31(i+vec3(1,1,1)),f.x),f.y),f.z); }`
 
 /** loose parts (hair, gown) lag behind the body; the ghost dissolves into ash instead of turning glassy */
-function enhance(m: THREE.MeshStandardMaterial, geo: THREE.BufferGeometry, fx: FX, loose: number, flutter: number, dissolve: boolean, soiled = false) {
+function enhance(m: THREE.MeshStandardMaterial, geo: THREE.BufferGeometry, fx: FX, loose: number, flutter: number, dissolve: boolean, soiled = false, strands = false) {
   geo.computeBoundingBox()
   const { min, max } = geo.boundingBox!
   m.onBeforeCompile = (s) => {
@@ -40,7 +41,7 @@ function enhance(m: THREE.MeshStandardMaterial, geo: THREE.BufferGeometry, fx: F
       lk = lk * lk * ${loose.toFixed(3)};
       transformed += uSway * lk + vec3(sin(uT * 1.7 + vRest.y * 7. + vRest.x * 9.), 0., cos(uT * 1.3 + vRest.y * 6. + vRest.z * 11.)) * ${flutter.toFixed(4)} * lk;`,
     )
-    s.fragmentShader = `uniform float uFade; varying vec3 vRest;\n${dissolve ? NOISE : ''}\n` + s.fragmentShader
+    s.fragmentShader = `uniform float uFade; varying vec3 vRest;\n${dissolve || strands ? NOISE : ''}\n` + s.fragmentShader
     if (dissolve)
       s.fragmentShader = s.fragmentShader
         .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
@@ -48,6 +49,14 @@ function enhance(m: THREE.MeshStandardMaterial, geo: THREE.BufferGeometry, fx: F
         if (uFade < .995 && ash > uFade * 1.05) discard;`)
         .replace('#include <opaque_fragment>', `if (uFade < .995) outgoingLight = mix(outgoingLight, vec3(.02,.022,.026), smoothstep(.12, .0, uFade * 1.05 - ash));
         #include <opaque_fragment>`)
+    if (strands)
+      // single hairs: uneven colour, and a sheen broken up strand by strand instead of one hard highlight
+      s.fragmentShader = s.fragmentShader
+        .replace('#include <map_fragment>', `#include <map_fragment>
+        float hs = n3(vec3(vRest.x * 150., vRest.y * 5., vRest.z * 150.)), hc = n3(vec3(vRest.x * 34., vRest.y * 3., vRest.z * 34.));
+        diffuseColor.rgb = diffuseColor.rgb * (.45 + 1.5 * hs * (.5 + hc)) + ${dissolve ? 'vec3(.004, .004, .005)' : 'vec3(.016, .010, .007)'} * hs;`)
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = mix(.95, .62, hs * hc * 1.6);`)
     if (soiled)
       s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
         // grave dirt climbing from the hem, damp streaks, and old blood down the front
@@ -59,7 +68,53 @@ function enhance(m: THREE.MeshStandardMaterial, geo: THREE.BufferGeometry, fx: F
         float bl = smoothstep(.6, .68, n3(vec3(vRest.x * 13. + 3., vRest.y * 6., vRest.z * 13.)) * .62 + streak * .38 + .1 * smoothstep(.35, .9, vRest.y) - .06);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.05, .006, .005) * (.4 + streak), bl * .9);`)
   }
-  m.customProgramCacheKey = () => `cast${loose}|${flutter}|${dissolve}|${soiled}`
+  m.customProgramCacheKey = () => `cast${loose}|${flutter}|${dissolve}|${soiled}|${strands}`
+}
+
+/** the hair falls apart over one eye, strand by strand */
+function partHair(m: THREE.MeshStandardMaterial, hair: THREE.SkinnedMesh, eyes: THREE.SkinnedMesh) {
+  const at = (o: THREE.SkinnedMesh) => o.skeleton.boneInverses[o.skeleton.bones.findIndex((b) => b.name === 'mixamorigHead')]
+  const P = eyes.geometry.attributes.position as THREE.BufferAttribute, box = new THREE.Box3().setFromBufferAttribute(P)
+  const mid = (box.min.x + box.max.x) / 2, L = new THREE.Box3(), p = v()
+  for (let i = 0; i < P.count; i++) if (p.fromBufferAttribute(P, i).x > mid) L.expandByPoint(p)
+  // both meshes are stored in their own units: go through the head bone they share
+  const to = at(hair).clone().invert().multiply(at(eyes)), c = L.getCenter(v()), r = L.getSize(v()).x / 2
+  const rim = v(c.x + r, c.y, c.z).applyMatrix4(to)
+  c.applyMatrix4(to)
+  const { min, max } = hair.geometry.boundingBox!, H = max.y - min.y
+  const eye = v(c.x / H, (c.y - min.y) / H, c.z / H), R = (rim.distanceTo(c) / H) * 2.5, before = m.onBeforeCompile
+  m.onBeforeCompile = (s, gl) => {
+    before.call(m, s, gl)
+    s.uniforms.uEye = { value: new THREE.Vector4(eye.x, eye.y, eye.z, R) }
+    s.fragmentShader = 'uniform vec4 uEye;\n' + s.fragmentShader.replace('#include <map_fragment>', `
+      { vec2 q = (vRest.xy - uEye.xy) / uEye.w; q.y *= q.y > 0. ? 1.1 : .42;
+        float gap = 1. - smoothstep(.2, 1., length(q));
+        if (vRest.z > uEye.z && gap > .12 + .6 * n3(vec3(vRest.x * 120., vRest.y * 3., 1.))) discard; }
+      #include <map_fragment>`)
+  }
+  const key = m.customProgramCacheKey.bind(m)
+  m.customProgramCacheKey = () => key() + '|part'
+}
+
+/** both eyeballs turn in their sockets; the lids and the head stay where they are */
+function turnEyes(m: THREE.MeshStandardMaterial, geo: THREE.BufferGeometry, gaze: THREE.Vector2) {
+  const P = geo.attributes.position, box = new THREE.Box3().setFromBufferAttribute(P as THREE.BufferAttribute)
+  const mid = (box.min.x + box.max.x) / 2, L = new THREE.Box3(), R = new THREE.Box3(), p = v()
+  for (let i = 0; i < P.count; i++) (p.fromBufferAttribute(P as THREE.BufferAttribute, i).x > mid ? L : R).expandByPoint(p)
+  const l = L.getCenter(v()), r = R.getCenter(v()), before = m.onBeforeCompile
+  m.onBeforeCompile = (s, gl) => {
+    before?.call(m, s, gl)
+    s.uniforms.uGaze = { value: gaze }
+    s.uniforms.uEyeL = { value: l }
+    s.uniforms.uEyeR = { value: r }
+    s.vertexShader = 'uniform vec2 uGaze; uniform vec3 uEyeL, uEyeR;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      { vec3 ec = position.x > ${mid.toFixed(6)} ? uEyeL : uEyeR; vec3 q = transformed - ec;
+        float cy = cos(uGaze.x), sy = sin(uGaze.x), cx = cos(uGaze.y), sx = sin(uGaze.y);
+        q = vec3(q.x, cx * q.y + sx * q.z, cx * q.z - sx * q.y);
+        transformed = ec + vec3(cy * q.x + sy * q.z, q.y, cy * q.z - sy * q.x); }`)
+  }
+  const key = m.customProgramCacheKey.bind(m)
+  m.customProgramCacheKey = () => key() + '|eyes' + mid.toFixed(6)
 }
 
 export type Cast = 'player' | 'richa' | 'ghost' | Who
@@ -70,6 +125,7 @@ export function useCharacter(url: string, kind: Cast) {
     const fx: FX = { sway: v(), time: { value: 0 }, fade: { value: 1 } }
     const faces: THREE.Mesh[] = []
     const lit: THREE.MeshStandardMaterial[] = []
+    const gaze = new THREE.Vector2()
     const g = kind === 'ghost'
     const spirit = kind === 'girl' || kind === 'shadow' || kind === 'widow'
     model.traverse((o: any) => {
@@ -145,18 +201,37 @@ export function useCharacter(url: string, kind: Cast) {
         m.userData.glow = m.emissiveIntensity
         lit.push(m)
       }
-      if (loose || g || spirit) enhance(m, o.geometry, fx, loose, flutter, g || spirit, name.includes('kimono'))
+      if (loose || g || spirit) enhance(m, o.geometry, fx, loose, flutter, g || spirit, name.includes('kimono'), is('Hair') && kind !== 'widow')
+      if (kind === 'shadow' && is('Body')) {
+        // nothing of his neck shows between the collar and the head
+        const before = m.onBeforeCompile
+        m.onBeforeCompile = (q, gl) => {
+          before.call(m, q, gl)
+          q.fragmentShader = q.fragmentShader.replace('#include <map_fragment>', 'if (vRest.y > .9) discard;\n#include <map_fragment>')
+        }
+        m.customProgramCacheKey = () => 'cast-shadow-body'
+      }
+      if (is('Eyes')) turnEyes(m, o.geometry, gaze)
       if (o.morphTargetDictionary && Object.keys(o.morphTargetDictionary).length) faces.push(o)
     })
+    if (g) {
+      const mesh = (k: string) => {
+        let f: any
+        model.traverse((o: any) => o.isMesh && o.material.name.includes('_' + k + '_') && (f = o))
+        return f as THREE.SkinnedMesh | undefined
+      }
+      const hair = mesh('Hair'), eyes = mesh('Eyes')
+      if (hair && eyes) partHair(hair.material as THREE.MeshStandardMaterial, hair, eyes)
+    }
     const rig = new Rig(model)
-    const face = (key: 'blink' | 'scream' | 'fear', k: number) => {
+    const shape = (key: Shape, k: number) => {
       for (const f of faces) {
         const i = f.morphTargetDictionary![key]
         if (i !== undefined) f.morphTargetInfluences![i] = k
       }
     }
     loadMotion()
-    return { model, rig, fx, face, lit, mixer: new Mixer(rig) }
+    return { model, rig, fx, face: new Face(shape, gaze), lit, mixer: new Mixer(rig) }
   }, [scene])
 }
 
@@ -187,19 +262,6 @@ export class Motion {
   }
 }
 
-export class Blink {
-  next = 2
-  t = 1
-  step(dt: number) {
-    if ((this.next -= dt) < 0) {
-      this.next = 1.8 + Math.random() * 4
-      this.t = 0
-    }
-    this.t += dt / 0.17
-    return this.t < 1 ? Math.sin(this.t * Math.PI) : 0
-  }
-}
-
 /** upright kneel; k = 0 standing, 1 on both knees */
 export function kneel(p: Pose, rig: Rig, k: number, oneKnee = 0) {
   const thigh = rig.b.LeftLeg.local.length()
@@ -216,6 +278,28 @@ export function reach(p: Pose, s: 'Left' | 'Right', x: number, y: number, z: num
   p.hand[s].p.set(x, y, z)
   p.hand[s].pole.copy(pole)
   p.hand[s].w = w
+}
+
+/** the point is where the palms meet; the wrist stops short of it */
+function clasp(h: THREE.Vector3, shoulder: number) {
+  const d = v(h.x - shoulder, h.y - 1.36, h.z).normalize()
+  h.addScaledVector(d, -0.07)
+  // each hand closes round the other: they overlap rather than touch side by side
+  h.x -= Math.sign(shoulder) * -0.022
+}
+
+/** arms around each other, heads side by side; `side` keeps their heads on opposite shoulders */
+export function embrace(p: Pose, at: number, t: number, side: 1 | -1) {
+  const k = smooth(at / 0.75), sob = Math.sin(t * 6.5 + side) * 0.012 * (1 - smooth((at - 1.5) / 2))
+  p.spine[0] += (0.1 + sob) * k
+  p.head[0] += 0.12 * k
+  p.head[1] += -side * 0.28 * k
+  p.head[2] += side * 0.26 * k
+  p.shrug += (0.1 + sob * 3) * k
+  // one arm over the shoulder, the other round the ribs
+  reach(p, 'Left', -0.04, side > 0 ? 1.34 : 1.14, 0.47, k, v(1, -0.25, 0.1))
+  reach(p, 'Right', 0.04, side > 0 ? 1.12 : 1.32, 0.47, k, v(-1, -0.25, 0.1))
+  p.curl.Left = p.curl.Right = 0.25
 }
 
 /** breathing, weight shift, small restlessness */
@@ -269,6 +353,7 @@ export function easePose(cur: Pose, next: Pose, dt: number, k = 14) {
     cur.hand[s].w = L(cur.hand[s].w, next.hand[s].w)
     for (let i = 0; i < 3; i++) cur.swing[s][i] = L(cur.swing[s][i], next.swing[s][i])
     cur.curl[s] = L(cur.curl[s], next.curl[s])
+    cur.thumb[s] = L(cur.thumb[s], next.thumb[s])
   }
 }
 
@@ -318,7 +403,7 @@ export function PlayerCharacter() {
   const muzzle = useRef<THREE.Object3D>(null!)
   const lens = useMemo(() => new THREE.MeshBasicMaterial({ color: '#fff3cf', toneMapped: false }), [])
   const body = useMemo(torchModel, [])
-  const S = useRef({ motion: new Motion(), gait: new Gait(), blink: new Blink(), clock: new Clock(), pose: new Pose(), look: 0, lookTo: 0, lookT: 0, grip: 0, yaw: 0, pitch: 0, link: 0, face: 0 }).current
+  const S = useRef({ motion: new Motion(), gait: new Gait(), clock: new Clock(), pose: new Pose(), look: 0, lookTo: 0, lookT: 0, grip: 0, yaw: 0, pitch: 0, link: 0 }).current
   useEffect(() => {
     avatarRefs.hand = muzzle.current
     return () => {
@@ -422,9 +507,11 @@ export function PlayerCharacter() {
       p.spine[0] += (0.5 + br) * k
       p.head[0] -= 0.2 * k
       p.shrug += br * 2 * k
-      reach(p, 'Left', 0.16, 0.56, 0.2, k, v(0.9, 0.1, -0.7))
+      if (rt.link.k < 0.5) reach(p, 'Left', 0.16, 0.56, 0.2, k, v(0.9, 0.1, -0.7))
       reach(p, 'Right', -0.16, 0.56, 0.2, k, v(-0.9, 0.1, -0.7))
-      if (at > 3.8) p.head[1] += 0.55 * smooth((at - 3.8) / 1)
+      p.head[1] += (rt.link.k < 0.5 ? 0.55 * smooth((at - 3.8) / 1) : 0.6 * smooth((at - 1.6) / 0.8))
+    } else if (a === 'hug') {
+      embrace(p, at, t, 1)
     } else if (a === 'lookback') {
       const k = smooth(at / 0.35)
       p.spine[1] += 0.65 * k
@@ -453,11 +540,13 @@ export function PlayerCharacter() {
     }
     if (flash && a !== 'cower') p.hand.Right.p.y += p.hipsY * 0.9
     // hand in hand with Richa: both arms are solved to the same point between them
-    S.link = damp(S.link, a === 'none' || a === 'lookback' ? rt.link.k : 0, 9, dt)
+    S.link = damp(S.link, a === 'none' || a === 'lookback' || (rt.cine && a !== 'hug') ? rt.link.k : 0, 9, dt)
     if (S.link > 0.02) {
       const h = root.current.worldToLocal(tmpHand.copy(rt.link.at))
+      clasp(h, 0.17)
       reach(p, 'Left', h.x, h.y, h.z, S.link, v(0.7, -0.5, -0.8))
-      p.curl.Left = 0.85
+      p.curl.Left = 0.95
+      p.thumb.Left = 1.15
       p.spine[1] += 0.06 * S.link
     }
     easePose(S.pose, p, dt)
@@ -478,11 +567,19 @@ export function PlayerCharacter() {
     torch.current.quaternion.setFromUnitVectors(Z, dir)
     fx.sway.copy(S.motion.sway)
     fx.time.value = t
-    face('blink', S.blink.step(dt))
-    const shock = a === 'fear' || a === 'cower' ? 1 : a === 'startle' ? 0.9 : 0
-    S.face = damp(S.face, shock, shock > S.face ? 22 : 3, dt)
-    face('fear', clamp(Math.max(rt.fear, rt.dread * 0.7) * 1.2 + S.face, 0, 1))
-    face('scream', S.face * (a === 'startle' ? 0.3 : 0.55))
+    // ----- her face -----
+    const F = clamp(Math.max(rt.fear, rt.dread * 0.7) * 1.15, 0, 1), M = rt.mood
+    const shock = a === 'fear' || a === 'cower' ? 1 : a === 'startle' ? 0.9 : a === 'lookback' ? 0.35 : 0
+    const pant = clamp(run * (0.35 + F * 0.65) + M.pant, 0, 1) * (0.5 + 0.5 * Math.sin(t * (run > 0.5 ? 8.5 : 5.2)))
+    const calm = Math.max(M.smile, 0)
+    face.update(dt, {
+      blink: Math.max(face.blink(dt, 1 - F * 0.4) * (1 - shock), a === 'cower' ? 1 : 0, M.shut),
+      fear: Math.max(F * (0.9 + 0.1 * Math.sin(t * 19)), shock) * (1 - calm),
+      scream: Math.max(shock * (a === 'startle' ? 0.3 : 0.6), M.scream),
+      sad: Math.max(F * 0.3, M.tears) * (1 - shock),
+      smile: calm,
+      jaw: pant * 0.55 * (1 - shock),
+    }, { onset: shock ? 24 : 7, ease: 2.6, nerves: clamp(F * 0.9 + (a === 'lookback' ? 0.2 : 0), 0.12, 1) * (1 - calm), look: rt.cine ? [M.look, 0] : [S.look * 0.5, 0] })
   })
   return (
     <group ref={root} rotation={[0, Math.PI, 0]}>
@@ -504,7 +601,7 @@ export const richaWrists = { Left: v(), Right: v() }
 export function RichaCharacter() {
   const { model, rig, fx, face, mixer } = useCharacter(RICHA_GLB, 'richa')
   const root = useRef<THREE.Group>(null!)
-  const S = useRef({ motion: new Motion(), gait: new Gait(), blink: new Blink(), clock: new Clock(), pose: new Pose(), yaw: 0, scream: 0, link: 0 }).current
+  const S = useRef({ motion: new Motion(), gait: new Gait(), clock: new Clock(), pose: new Pose(), yaw: 0, link: 0 }).current
   useFrame((st, dtRaw) => {
     const dt = Math.min(dtRaw, 0.05), t = st.clock.elapsedTime
     const R = rt.richa, a = R.action
@@ -561,6 +658,9 @@ export function RichaCharacter() {
       p.shrug += br * 2
       reach(p, 'Left', 0.0, 1.2 - 0.06 * k, 0.17, 0.95, v(0.9, -0.7, 0))
       p.curl.Left = 0.25
+      if (rt.link.k > 0.5) p.head[1] -= 0.6 * smooth((at - 1.9) / 0.8)
+    } else if (a === 'hug') {
+      embrace(p, at, t, -1)
     } else if (a === 'fear' || (S.gait.w < 0.3 && R.fear > 0.8 && S.link < 0.4)) {
       reach(p, 'Left', 0.06, 1.12, 0.2, 0.9)
       reach(p, 'Right', -0.06, 1.17, 0.19, 0.9)
@@ -568,23 +668,33 @@ export function RichaCharacter() {
       p.shrug += 0.15
       p.curl.Left = p.curl.Right = 1
     }
-    S.link = damp(S.link, a === 'none' ? rt.link.k : 0, 9, dt)
+    S.link = damp(S.link, a === 'none' || (rt.cine && a !== 'hug') ? rt.link.k : 0, 9, dt)
     if (S.link > 0.02) {
       const h = root.current.worldToLocal(tmpHand.copy(rt.link.at))
+      clasp(h, -0.17)
       reach(p, 'Right', h.x, h.y, h.z, S.link, v(-0.7, -0.5, -0.8))
-      p.curl.Right = 0.85
+      p.curl.Right = 0.95
+      p.thumb.Right = 1.15
     }
     easePose(S.pose, p, dt)
     S.pose.lookHead = [0.02, S.yaw * 0.7, 0]
     locomotion(mixer, rig, dt, speed, a === 'none' ? 1 : 0, 'f_idle')
     rig.solve(S.pose, 0, undefined, mixer.take)
-    for (const s of SIDES) root.current.localToWorld(richaWrists[s].copy(rig.b[s + 'Hand'].p))
+    for (const s of SIDES) root.current.localToWorld(richaWrists[s].copy(rig.b[N[s].Hand].p))
     fx.sway.copy(S.motion.sway)
     fx.time.value = t
-    S.scream = damp(S.scream, scream, 10, dt)
-    face('blink', S.blink.step(dt) * (1 - S.scream))
-    face('fear', clamp(R.fear, 0, 1) * (1 - S.scream))
-    face('scream', S.scream)
+    // ----- her face -----
+    const F = clamp(R.fear, 0, 1), M = rt.mood, crying = a === 'chained' ? 0.75 : 0, run = clamp((speed - 1.8) / 1.6, 0, 1)
+    scream = Math.max(scream, M.scream * 0.8)
+    const calm = M.smile, breath = 0.5 + 0.5 * Math.sin(t * (run > 0.5 ? 8.9 : 4.8) + 1.4)
+    face.update(dt, {
+      blink: Math.max(face.blink(dt, a === 'chained' ? 0.7 : 1) * (1 - scream), M.shut),
+      fear: F * (a === 'chained' && d > 6 ? 0.4 : 1) * (0.9 + 0.1 * Math.sin(t * 21)) * (1 - calm),
+      sad: Math.max(crying, F * 0.35, M.tears * 1.1) * (1 - scream * 0.6),
+      scream,
+      smile: calm,
+      jaw: Math.max(clamp(run * (0.35 + F * 0.6) + M.pant, 0, 1) * breath * 0.55, crying * 0.16 * (0.5 + 0.5 * Math.sin(t * 5.3))),
+    }, { onset: scream > 0.4 ? 18 : 7, ease: 2.6, nerves: clamp(F * 0.8, 0.1, 1) * (1 - calm), look: rt.cine ? [-M.look, 0] : [(Math.abs(rel) < 2 ? clamp(rel, -1.3, 1.3) : 0) * 0.3, 0.02] })
   })
   return (
     <group ref={root} rotation={[0, Math.PI, 0]}>
@@ -598,7 +708,7 @@ export const GHOST_MODEL = '/models/ghost.glb'
 export function GhostCharacter({ groupRef }: { groupRef: React.MutableRefObject<THREE.Group> }) {
   const { model, rig, fx, face, lit, mixer } = useCharacter(GHOST_MODEL, 'ghost')
   const root = useRef<THREE.Group>(null!)
-  const S = useRef({ motion: new Motion(), gait: new Gait(), clock: new Clock(), pose: new Pose(), tilt: 0.3, tiltTo: 0.3, hold: 1, jerk: 0, crawl: false, scream: 0, yaw: 0, pitch: 0, hover: 0, glow: 0 }).current
+  const S = useRef({ motion: new Motion(), gait: new Gait(), clock: new Clock(), pose: new Pose(), tilt: 0.3, tiltTo: 0.3, hold: 1, jerk: 0, crawl: false, spasm: new Spasm(), mask: 'smile' as Shape, seen: 0, yaw: 0, pitch: 0, hover: 0, glow: 0 }).current
   useFrame((st, dtRaw) => {
     const dt = Math.min(dtRaw, 0.05), t = st.clock.elapsedTime
     const gh = rt.ghost
@@ -606,6 +716,11 @@ export function GhostCharacter({ groupRef }: { groupRef: React.MutableRefObject<
     model.visible = gh.opacity > 0.02
     const was = S.clock.a
     const at = S.clock.step(gh.scare ? 'scare' : gh.state, dt)
+    if (S.clock.a !== was) {
+      // no telling which face she will be wearing
+      S.mask = (['smile', 'rage', 'sad', 'jaw'] as Shape[])[Math.floor(Math.random() * 4)]
+      S.seen = 0
+    }
     if (S.clock.a !== was) S.crawl = gh.state === 'stalking' ? Math.random() < 0.6 : gh.state === 'chasing' ? Math.random() < 0.35 : false
     if (!model.visible) {
       S.motion.last.set(1e9, 0, 0)
@@ -642,6 +757,15 @@ export function GhostCharacter({ groupRef }: { groupRef: React.MutableRefObject<
       p.swing[s][0] += 0.06
       p.swing[s][1] += 0.05
       p.curl[s] = 0.5 + Math.sin(t * 1.1 + (s === 'Left' ? 0 : 1.7)) * 0.2
+    }
+    const jolt = S.spasm.step(dt, t, chase ? 1.4 : 3.6)
+    if (jolt && !fly) {
+      p.head[2] += jolt * 0.55
+      p.head[1] += jolt * 0.3
+      p.spine[1] += jolt * 0.2
+      p.swing.Left[0] += jolt * 0.35
+      p.swing.Right[2] += Math.abs(jolt) * 0.3
+      p.shrug += Math.abs(jolt) * 0.25
     }
     let scream = 0, hover = 0
     const dangle = (k: number, back: number) => {
@@ -738,9 +862,14 @@ export function GhostCharacter({ groupRef }: { groupRef: React.MutableRefObject<
     fx.sway.copy(S.motion.sway)
     if (fly) fx.sway.z -= 0.16
     fx.time.value = t * (chase || fly ? 3.2 : 1)
-    S.scream = damp(S.scream, scream, 16, dt)
-    face('scream', S.scream)
-    face('fear', 0)
+    // ----- her face: still for a long moment, and then, slowly, not -----
+    S.seen += dt
+    const wake = smooth((S.seen - 1.1) / 2.6), rage = gh.scare ? 0.5 : chase || state === 'holding' ? 0.85 : 0
+    face.update(dt, {
+      scream, rage,
+      [S.mask]: Math.max(S.mask === 'rage' ? rage : 0, scream > 0.3 || rage ? 0 : wake * (S.mask === 'jaw' ? 0.75 : 1)),
+      fear: jolt ? 0.5 : 0,
+    }, { onset: scream > 0.5 ? 20 : 4, ease: 5, nerves: jolt ? 0.9 : 0, look: [clamp(rel, -1.3, 1.3) * 0.25, 0.1] })
     S.glow = damp(S.glow, gh.scare ? 1 : 0, 20, dt)
     for (const m of lit) m.emissiveIntensity = m.userData.glow * (1 + S.glow * 5)
   })
@@ -754,5 +883,5 @@ export function GhostCharacter({ groupRef }: { groupRef: React.MutableRefObject<
 }
 
 export function preloadCast() {
-  for (const u of [PLAYER_GLB, GHOST_MODEL, RICHA_GLB]) useGLTF.preload(u)
+  for (const u of [PLAYER_GLB, GHOST_MODEL, RICHA_GLB, '/models/girl.glb', '/models/shadow.glb', '/models/widow.glb']) useGLTF.preload(u)
 }

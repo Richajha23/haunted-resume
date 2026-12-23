@@ -16,6 +16,10 @@ const NONE: Playing = { stop() {}, move() {}, ends: 0 }
 /** echo of each kind of space: seconds of tail, brightness, level */
 const SPACES = { room: [0.7, 3200, 0.22], hall: [1.9, 2600, 0.42], vault: [3.4, 2200, 0.55], open: [0.35, 1800, 0.05] } as const
 type Space = keyof typeof SPACES
+/** how loud each bed is at full level. The house is quiet: a footstep must be heard over the wind (measured, see ASSETS.md) */
+const BED: Record<Bed, number> = { amb: 0.3, rain: 0.28, voices: 0.6, chase: 0.75, peace: 1 }
+/** quiet voices that must still carry down the corridor */
+const LIFT: Partial<Record<Clip, number>> = { cry: 1.7, whisperF: 1.5, whisperM: 1.5, laugh: 1.2, rock: 1.25 }
 
 class AudioEngine extends SynthEngine {
   private sheetBuf: AudioBuffer | null = null
@@ -117,7 +121,7 @@ class AudioEngine extends SynthEngine {
     const looped = b in sheet.loops
     if (vol > 0 && !h.playing()) h.play(looped ? 'loop' : undefined)
     this.bedVol[b] = vol
-    const goal = b === 'chase' || b === 'peace' ? vol : vol * Math.min(1, this.ambLevel || 0.55)
+    const goal = BED[b] * (b === 'chase' || b === 'peace' ? vol : vol * Math.min(1, this.ambLevel || 0.55))
     h.fade(h.volume() as number, goal, fade * 1000)
     if (vol <= 0) setTimeout(() => !this.bedVol[b] && h.stop(), fade * 1000 + 100)
   }
@@ -191,7 +195,7 @@ class AudioEngine extends SynthEngine {
     src.buffer = S
     src.playbackRate.value = rate
     const g = ctx.createGain()
-    const vol = o.vol ?? 1
+    const vol = (o.vol ?? 1) * (LIFT[name] ?? 1)
     g.gain.value = vol
     src.connect(g)
     let tail: AudioNode = g

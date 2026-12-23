@@ -56,6 +56,7 @@ src/game/Props.tsx      ← scanned furniture; pbr.ts: scanned surfaces; lights.
 src/game/Characters.tsx ← the three people: visitor, Richa, ghost (poses, hair and cloth, faces)
 src/game/rig.ts         ← skeleton and limb solver; motion.ts plays the captured movement
 src/game/Avatar.tsx     ← simple stand-in figure, used only if a character file fails to load
+src/game/acting.ts      ← faces: blinking, darting eyes, nerves, sudden twitches
 src/game/Ghost.tsx      ← the main ghost, the chase, and the director that decides what happens next
 src/game/Spirits.tsx    ← the three other ghosts: Yuka steering and state machines, 3D voices
 src/game/Escape.tsx     ← the run and the filmed escape (one GSAP timeline)
@@ -82,11 +83,13 @@ ASSETS.md               ← where every outside asset came from, and its licence
 | `public/models/shadow.glb` | The Shadow Man | Top hat, long coat, no face |
 | `public/models/widow.glb` | The Haunted Widow | Black Victorian gown, lace, hat, pearls |
 
-All of them share one 52-bone skeleton (Mixamo names) and have `blink`, `scream` and `fear` face shapes. Walking, running and the ghost's lurching, sprinting and crawling are motion capture; reaching, kneeling, holding the torch, looking around, the chains and the jump scare are solved live so hands and feet land where they should. A character file can be replaced with any GLB that keeps those bone names.
+All of them share one 52-bone skeleton (Mixamo names) and have `blink`, `scream`, `fear`, `sad`, `smile`, `rage` and `jaw` face shapes, acted by `src/game/acting.ts`. Walking, running and the ghost's lurching, sprinting and crawling are motion capture; reaching, kneeling, holding the torch, looking around, the chains and the jump scare are solved live so hands and feet land where they should. A character file can be replaced with any GLB that keeps those bone names.
 
 If a character file fails to load, a simple stand-in figure appears so the game still works.
 
 ## Comfort settings
+
+Before the doors open, `Curtain` (`Game.tsx`) builds every shader, uploads every texture and draws everything once, so nothing stutters in play.
 
 Settings has volume, a sound switch (mute), jump scares on/off, ghost chases on/off, horror intensity, reduced motion (no camera shake) and graphics quality. The filmed escape can be skipped with its button or Esc.
 

@@ -12,6 +12,15 @@ type V = THREE.Vector3
 const v = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z)
 const B = 'mixamorig'
 const SIDES = ['Left', 'Right'] as const
+/**
+ * Bone names, put together once. Building them inside the frame loop (side + 'Arm') made thousands of short-lived
+ * strings a second, and Safari on iOS 26.2 crashes when such a string is used to look something up.
+ */
+const PARTS = ['Shoulder', 'Arm', 'ForeArm', 'Hand', 'UpLeg', 'Leg', 'Foot', 'ToeBase', 'HandIndex1', 'HandPinky1', 'HandMiddle1'] as const
+type Part = (typeof PARTS)[number]
+const both = <T>(f: (s: 'Left' | 'Right') => T) => ({ Left: f('Left'), Right: f('Right') })
+export const N = both((s) => Object.fromEntries(PARTS.map((p) => [p, [s, p].join('')])) as Record<Part, string>)
+const FINGER = both((s) => Object.fromEntries(['Thumb', 'Index', 'Middle', 'Ring', 'Pinky'].map((f) => [f, [0, 1, 2, 3, 4].map((i) => [s, 'Hand', f, i].join(''))])) as Record<string, string[]>)
 export type Side = (typeof SIDES)[number]
 const FINGERS = ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky'] as const
 
@@ -46,6 +55,8 @@ export class Pose {
   /** free arm swing used where w = 0: forward swing, outward lift, elbow bend */
   swing: Record<Side, [number, number, number]> = { Left: [0, 0, 0], Right: [0, 0, 0] }
   curl: Record<Side, number> = { Left: 0.35, Right: 0.35 }
+  /** how far the thumb folds with the fingers */
+  thumb: Record<Side, number> = { Left: 0.28, Right: 0.28 }
   shrug = 0
   /** turns added on top of a motion-captured clip (looking around, aiming): pitch, yaw, roll */
   lookSpine = [0, 0, 0]
@@ -100,10 +111,10 @@ export class Rig {
     for (const s of SIDES) {
       const sgn = s === 'Left' ? 1 : -1
       this.restFoot[s].set(sgn * 0.095, this.ankle, 0.0)
-      const S = P(s + 'Arm'), E = P(s + 'ForeArm'), H = P(s + 'Hand')
+      const S = P(N[s].Arm), E = P(N[s].ForeArm), H = P(N[s].Hand)
       const line = v().subVectors(H, S).normalize()
       this.armPole[s].subVectors(E, S).addScaledVector(line, -v().subVectors(E, S).dot(line)).normalize()
-      const I = P(s + 'HandIndex1'), K = P(s + 'HandPinky1'), M = P(s + 'HandMiddle1')
+      const I = P(N[s].HandIndex1), K = P(N[s].HandPinky1), M = P(N[s].HandMiddle1)
       this.across[s].subVectors(I, K).normalize()
       this.fdir[s].subVectors(M, H).normalize()
       // curling moves fingertips toward the palm, which faces the thigh in the rest pose
@@ -171,7 +182,7 @@ export class Rig {
     // drop the pelvis when a planted foot would otherwise be out of reach
     let drop = 0
     for (const s of SIDES) {
-      const hip = b[s + 'UpLeg'].local.clone().applyQuaternion(dh).add(H.p)
+      const hip = b[N[s].UpLeg].local.clone().applyQuaternion(dh).add(H.p)
       const f = p.foot[s].p
       const flat = Math.hypot(f.x - hip.x, f.z - hip.z)
       const reach = this.legLen * 0.992
@@ -202,29 +213,29 @@ export class Rig {
     for (const s of SIDES) {
       const sgn = s === 'Left' ? 1 : -1
       // legs
-      this.place(s + 'UpLeg', dh)
+      this.place(N[s].UpLeg, dh)
       const F = p.foot[s]
       const kneeDir = v(Math.sin(F.yaw) + sgn * 0.08, 0.15, Math.cos(F.yaw)).applyQuaternion(euler(0, p.hips[1] * 0.5, 0))
-      this.chain(s + 'UpLeg', s + 'Leg', s + 'Foot', F.p, kneeDir, a2.set(0, 0, 1).clone())
+      this.chain(N[s].UpLeg, N[s].Leg, N[s].Foot, F.p, kneeDir, a2.set(0, 0, 1).clone())
       const fd = euler(F.pitch, F.yaw, 0)
-      this.place(s + 'Foot', fd)
+      this.place(N[s].Foot, fd)
       // toes stay flat on the ground while the heel peels off
-      this.place(s + 'ToeBase', euler(F.pitch > 0 ? F.pitch * (F.pitch > 1.1 ? 1 : 0.25) : F.pitch, F.yaw, 0))
+      this.place(N[s].ToeBase, euler(F.pitch > 0 ? F.pitch * (F.pitch > 1.1 ? 1 : 0.25) : F.pitch, F.yaw, 0))
 
-      cap(s + 'UpLeg', cw)
-      cap(s + 'Leg', cw)
-      cap(s + 'Foot', cw)
-      cap(s + 'ToeBase', cw)
+      cap(N[s].UpLeg, cw)
+      cap(N[s].Leg, cw)
+      cap(N[s].Foot, cw)
+      cap(N[s].ToeBase, cw)
 
       // arms: a natural swing, blended toward an explicit hand target when there is one
-      this.place(s + 'Shoulder', chest.clone().multiply(euler(0, 0, sgn * p.shrug)))
-      cap(s + 'Shoulder', cw, 1)
-      this.place(s + 'Arm', chest)
+      this.place(N[s].Shoulder, chest.clone().multiply(euler(0, 0, sgn * p.shrug)))
+      cap(N[s].Shoulder, cw, 1)
+      this.place(N[s].Arm, chest)
       const [fwd, out, bend] = p.swing[s]
-      const S = b[s + 'Arm'].p
+      const S = b[N[s].Arm].p
       const up = v(sgn * Math.sin(0.13 + out), -Math.cos(0.13 + out), 0).applyQuaternion(euler(-fwd, 0, 0))
       const lo = v(sgn * Math.sin(0.05 + out * 0.6), -Math.cos(0.05 + out * 0.6), 0).applyQuaternion(euler(-fwd - 0.14 - bend, 0, 0))
-      const L1 = b[s + 'ForeArm'].local.length(), L2 = b[s + 'Hand'].local.length()
+      const L1 = b[N[s].ForeArm].local.length(), L2 = b[N[s].Hand].local.length()
       const t = v().addScaledVector(up, L1).addScaledVector(lo, L2).applyQuaternion(chest).add(S)
       const pole = v(sgn * 0.35, -0.15, -1).applyQuaternion(chest)
       const T = p.hand[s]
@@ -232,26 +243,26 @@ export class Rig {
         t.lerp(T.p, T.w)
         pole.lerp(T.pole, T.w)
       }
-      this.chain(s + 'Arm', s + 'ForeArm', s + 'Hand', t, pole, this.armPole[s])
+      this.chain(N[s].Arm, N[s].ForeArm, N[s].Hand, t, pole, this.armPole[s])
       const aw = cw * (1 - smooth(T.w * 1.05))
-      cap(s + 'Arm', aw, 1)
-      cap(s + 'ForeArm', aw, 1)
-      let hd = b[s + 'ForeArm'].d.clone()
+      cap(N[s].Arm, aw, 1)
+      cap(N[s].ForeArm, aw, 1)
+      let hd = b[N[s].ForeArm].d.clone()
       if (s === 'Right' && grip > 0 && gripDir) {
         // fist around the torch: knuckles across the beam, fingers wrapped below
         const f = v().subVectors(b.RightHand.p, b.RightForeArm.p).normalize()
         const g = basis(gripDir, f).multiply(basis(this.across.Right, this.fdir.Right).invert())
         hd.slerp(g, grip * 0.75)
       }
-      this.place(s + 'Hand', hd)
-      cap(s + 'Hand', aw, 1)
+      this.place(N[s].Hand, hd)
+      cap(N[s].Hand, aw, 1)
       const curl = s === 'Right' && grip > 0 ? THREE.MathUtils.lerp(p.curl[s], 1.25, grip) : p.curl[s]
       for (const f of FINGERS)
         for (let i = 1; i <= 4; i++) {
-          const n = `${s}Hand${f}${i}`
+          const n = FINGER[s][f][i]
           const j = b[n]
           if (!j) continue
-          const k = f === 'Thumb' ? curl * 0.28 : curl * (i === 1 ? 0.8 : 1) * (1 + (f === 'Pinky' ? 0.12 : f === 'Index' ? -0.08 : 0))
+          const k = f === 'Thumb' ? curl * p.thumb[s] : curl * (i === 1 ? 0.8 : 1) * (1 + (f === 'Pinky' ? 0.12 : f === 'Index' ? -0.08 : 0))
           this.place(n, b[j.parent!].d.clone().multiply(q1.setFromAxisAngle(this.curlAxis[s], i === 4 ? 0 : k)))
         }
     }
@@ -263,7 +274,7 @@ export class Rig {
     // captured clips come from other proportions: never let a sole sink through the floor
     if (cw > 0) {
       let low = 0
-      for (const s of SIDES) low = Math.min(low, b[s + 'Foot'].p.y - this.ankle, b[s + 'ToeBase'].p.y - b[s + 'ToeBase'].restP.y)
+      for (const s of SIDES) low = Math.min(low, b[N[s].Foot].p.y - this.ankle, b[N[s].ToeBase].p.y - b[N[s].ToeBase].restP.y)
       if (low < 0) for (const n of this.order) b[n].p.y -= low * cw
       if (low < 0) this.palm.y -= low * cw
     }

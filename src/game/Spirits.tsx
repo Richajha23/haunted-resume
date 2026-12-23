@@ -17,6 +17,7 @@ import { activeBoxes, rayDist, resolve } from './collision'
 import { audio, type Clip } from './audio'
 import { Boundary } from './Avatar'
 import { Motion, easePose, idle, locomotion, reach, useCharacter, wrap } from './Characters'
+import { Spasm } from './acting'
 import { Gait, Pose, clamp, damp, smooth, v } from './rig'
 import { clipSpeed, hasClip } from './motion'
 import { useGame } from '../state/store'
@@ -191,7 +192,7 @@ class Waiting extends Mode {
     if (looksAt(s.pos.x, s.pos.z, 0.9)) m.watched += m.dt
     m.murmur(4.6, s.data.sad ? 'cry' : 'laugh', 0.55, s.data.sad ? 1 : 0.92)
     // she never lets anyone reach her
-    if (s.dist < 4.4 || m.watched > 6 || s.t > s.dur) m.leave('laugh', 0.7)
+    if (s.dist < (s.data.dare ?? 4.4) || m.watched > 6 || s.t > s.dur) m.leave(Math.random() < 0.3 ? 'scream' : 'laugh', 0.7)
   }
 }
 /** something crosses the corridor ahead: bare feet running, or a tall shape gliding */
@@ -208,8 +209,16 @@ class Crossing extends Mode {
       d.step = 0.21
       audio.footstep({ x: s.pos.x, y: 0, z: s.pos.z }, 0.45, true)
     }
+    // once in a while it stops halfway and looks at her
+    if (d.stop === undefined) d.stop = Math.random() < 0.4 ? 0.9 + Math.random() * 0.9 : 0
+    if (d.stop > 0 && Math.abs(s.pos.x) < 0.25) {
+      d.stop -= m.dt
+      s.pos.x -= d.dir * speed * m.dt
+      s.moving = 0
+      m.face(14)
+    }
     if (Math.abs(s.pos.x) < 1) m.noticed()
-    if (s.pos.x * d.dir > 2.1) m.leave()
+    if (s.pos.x * d.dir > 2.1 || s.t > s.dur) m.leave()
   }
 }
 /** in the glass, and nowhere else */
@@ -259,7 +268,8 @@ class Following extends Mode {
     const seen = looksAt(s.pos.x, s.pos.z, 0.8)
     m.watched = seen ? m.watched + m.dt : Math.max(0, m.watched - m.dt * 0.3)
     // the longer he follows, the closer he dares to come
-    const gap = Math.max(1.7, 5.6 - s.t * 0.17)
+    s.data.nerve ??= 0.1 + Math.random() * 0.2
+    const gap = Math.max(1.7, 5.6 - s.t * s.data.nerve)
     if (!seen && s.dist > gap) {
       const back = trail[Math.max(0, trail.length - 1 - Math.round(gap / 0.4))] ?? p
       m.steer(back.x, back.z, s.dist > 7 ? 3.6 : 1.9)
@@ -421,7 +431,7 @@ export function haunt(who: Who, act: string): boolean {
       const z = clamp(p.z + ahead * (10 + Math.random() * 3), -37, 1.2)
       if (Math.abs(z - p.z) < 7) return false
       m.put((Math.random() - 0.5) * 0.9, z)
-      m.go('waiting', 11, { sad: Math.random() < 0.5 })
+      m.go('waiting', 7 + Math.random() * 7, { sad: Math.random() < 0.5, dare: 2.6 + Math.random() * 3.4 })
       return true
     }
     case 'door': {
@@ -462,7 +472,7 @@ export function haunt(who: Who, act: string): boolean {
       const z = clamp(p.z - ahead * 6.5, -37, 1.2)
       if (Math.abs(z - p.z) < 4.5) return false
       m.put(0, z)
-      m.go('following', 26, { trail: [{ x: 0, z }, { x: p.x, z: p.z }] })
+      m.go('following', 18 + Math.random() * 14, { trail: [{ x: 0, z }, { x: p.x, z: p.z }] })
       return true
     }
     case 'behind': {
@@ -493,16 +503,12 @@ let ears: THREE.AudioListener | null = null
 function Body({ who }: { who: Who }) {
   const { model, rig, fx, face, lit, mixer } = useCharacter(SPIRIT_GLB[who], who)
   const root = useRef<THREE.Group>(null!)
-  const { gl, scene, camera } = useThree()
-  const S = useRef({ motion: new Motion(), gait: new Gait(), pose: new Pose(), yaw: 0, tilt: 0, tiltTo: 0.2, hold: 1, layer: 0, mouth: 0, step: 0 }).current
+  const S = useRef({ motion: new Motion(), gait: new Gait(), pose: new Pose(), yaw: 0, tilt: 0, tiltTo: 0.2, hold: 1, layer: 0, step: 0, spasm: new Spasm(), grin: 0 }).current
   const M = useMemo(() => mind(who), [who])
   // proportions of this body relative to the adult the shared poses were made for
   const k = rig.hipY / 0.93
   useEffect(() => {
-    // upload textures and compile now, so the first appearance does not stutter
-    model.visible = true
-    gl.compileAsync(model, camera, scene).then(() => (ready[who] = true), () => (ready[who] = true))
-    model.traverse((o: any) => o.isMesh && [o.material.map, o.material.normalMap].forEach((t: any) => t && gl.initTexture(t)))
+    ready[who] = true // compiled and uploaded by Curtain (Game.tsx)
     M.fsm.changeTo('off')
     M.s.op = 0
     return () => {
@@ -567,7 +573,14 @@ function Body({ who }: { who: Who }) {
       S.tiltTo = (Math.random() < 0.5 ? -1 : 1) * (0.1 + Math.random() * 0.4)
     }
     const talk = M.voice?.isPlaying ? 0.5 + 0.5 * Math.sin(t * 17) * Math.sin(t * 7.3) : 0
-    let mouth = 0
+    let mouth = 0, rage = 0, sad = 0, smile = 0, fright = 0
+    // how long she has been looking at this one: the faces change slowly, while she watches
+    S.grin = s.data.noticed || s.data.froze ? Math.min(1, S.grin + dt * 0.38) : Math.max(0, S.grin - dt)
+    const jolt = S.spasm.step(dt, t, who === 'girl' ? 7 : 4.2) * (s.mode === 'crossing' ? 0 : 1)
+    P.head[2] += jolt * (who === 'girl' ? 0.3 : 0.5)
+    P.head[1] += jolt * 0.25
+    P.shrug += Math.abs(jolt) * 0.2
+    P.swing.Left[0] += jolt * 0.2
 
     if (who === 'girl') {
       // small, loose, swaying from the ankles; the head falls slowly to one side and stays there
@@ -587,8 +600,14 @@ function Body({ who }: { who: Who }) {
         P.head[0] += 0.25
         P.shrug += 0.12 + Math.sin(t * 9) * 0.02
         P.spine[0] += 0.12
+        sad = 1
       }
+      // the crying stops. Then the corners of her mouth go up, and keep going
+      smile = sad ? 0 : S.grin * 1.1
+      sad = Math.max(sad, s.data.sad ? 0.6 * (1 - S.grin) : 0)
       mouth = talk * 0.25
+      if (s.mode === 'leaving' && s.dist < 5) (mouth = 0.9), (smile = 0)
+      if (s.mode === 'cine') (rage = 0.9), (smile = 0)
     } else if (who === 'shadow') {
       // no breath, no sway, no steps: he simply is somewhere else
       P.foot.Left.p.set(0.07 * k, rig.ankle + 0.02, 0)
@@ -609,6 +628,11 @@ function Body({ who }: { who: Who }) {
         reach(P, 'Right', -0.12 * k, 1.42 * k, 0.55 * k, s.arm, v(-0.8, -0.6, 0))
         P.curl.Right = 0.18 + Math.sin(t * 6) * 0.06
       }
+      // a face tries to come through the skin where there is none
+      fright = 0.5 + 0.25 * Math.sin(t * 0.8)
+      const near = smooth((5.5 - s.dist) / 3.5)
+      rage = near * 0.5
+      mouth = Math.max(near * (0.55 + 0.45 * Math.sin(t * 2.3)), s.arm, s.mode === 'cine' ? 1 : 0)
     } else {
       const sit = 1 - s.stand
       idle(P, t, 1 - sit, 0)
@@ -639,7 +663,11 @@ function Body({ who }: { who: Who }) {
         reach(P, 'Right', -0.17 - sh, 1.28, 0.46, s.arm, v(-0.9, -0.5, 0))
         P.curl.Left = P.curl.Right = 0.55
       }
-      mouth = talk * 0.3 + (s.arm > 0.6 ? 0.55 : 0)
+      const lunge = s.arm > 0.6 || s.mode === 'cine' ? 1 : 0
+      rage = lunge * 0.85
+      mouth = talk * 0.3 + lunge * 0.6
+      smile = lunge ? 0 : S.grin
+      sad = lunge || S.grin > 0.2 ? 0 : 0.5
     }
     // captured walks and runs for the ones with feet
     if (who === 'girl') locomotion(mixer, rig, dt, speed, walks ? 1 : 0, 'f_idle')
@@ -651,9 +679,11 @@ function Body({ who }: { who: Who }) {
     rig.solve(S.pose, 0, undefined, mixer.take)
     fx.sway.copy(S.motion.sway)
     fx.time.value = t
-    S.mouth = damp(S.mouth, mouth, 14, dt)
-    face('scream', S.mouth)
-    face('blink', who === 'widow' && s.mode === 'rocking' && Math.sin(t * 0.7) > 0.985 ? 1 : 0)
+    const mumble = who === 'widow' && s.mode === 'rocking' ? 0.22 * Math.max(0, Math.sin(t * 11) * Math.sin(t * 2.7)) : 0
+    face.update(dt, {
+      blink: who === 'widow' && s.mode === 'rocking' && Math.sin(t * 0.7) > 0.985 ? 1 : 0,
+      scream: mouth, rage, sad, smile, jaw: mumble, fear: fright,
+    }, { onset: rage > 0.6 ? 16 : 5, ease: 5, nerves: jolt ? 0.8 : sad > 0.8 ? 0.3 : 0, look: [s.mode === 'rocking' && !s.data.turnAt ? 0 : clamp(rel - S.yaw, -0.5, 0.5) + rel * 0.12, 0.04] })
     for (const m of lit) m.emissiveIntensity = m.userData.glow * (pane ? 0 : S.layer ? 14 : 1)
   })
   return (
@@ -704,10 +734,8 @@ function Presence() {
   return null
 }
 
-/** loaded after the curtain is up, one after another, so the first screen never waits for them */
+/** they arrive with everything else, behind the curtain, so their first appearance costs nothing */
 export function Spirits() {
-  const loaded = useGame((s) => s.loaded)
-  if (!loaded) return null
   return (
     <>
       <Presence />

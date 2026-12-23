@@ -20,7 +20,7 @@ import { GhostCharacter } from './Characters'
 // quiet, never repeats itself within a few events, never shows two of them at once, and never touches anyone who is reading.
 // ------------------------------------------------------------------------------------------
 
-type GState = 'hidden' | 'watching' | 'stalking' | 'appearing' | 'encounter' | 'chasing' | 'disappearing' | 'cooldown' | 'holding' | 'flying'
+type GState = 'hidden' | 'watching' | 'stalking' | 'appearing' | 'encounter' | 'chasing' | 'disappearing' | 'cooldown' | 'holding' | 'flying' | 'advancing'
 
 function GhostModel({ groupRef, mats }: { groupRef: React.MutableRefObject<THREE.Group>; mats: THREE.Material[] }) {
   // Procedural stand-in styled after the reference: a solid, pale woman in a long, dirty, blood-flecked
@@ -236,6 +236,13 @@ export function Ghost() {
     flyTilt: 0,
     fly: null as null | { pts: THREE.Vector3[]; circle?: { cx: number; cz: number; r: number; a0: number; dir: number } },
     flyY: 0,
+    /** she stands with her back to the visitor until she notices her */
+    turned: false,
+    /** closing in while the lights are out: seconds to the next step, steps left */
+    adv: { t: 0, n: 0 },
+    /** which way the visitor was looking a moment ago, and when a turn was last answered */
+    yaw: 0,
+    turnCd: 45,
   })
 
   useEffect(() => {
@@ -306,10 +313,12 @@ export function Ghost() {
     const options: [string, number][] = []
     const ok = (name: string) => (a.eventCd[name] ?? 0) <= 0
     const inCorridor = room === 0
-    // the first scare is always her, standing at the end of the hallway
-    if (!(a as any).firstSeen && inCorridor && ok('watch')) {
+    // the first one is never the same: any of them, or something with no one there at all
+    if (!(a as any).firstSeen && inCorridor) {
       ;(a as any).firstSeen = true
-      return run('watch')
+      const first = ['watch', 'girl:end', 'girl:cross', 'shadow:cross', 'upstairs', 'laughter'].filter((n) => intensity !== 'low' || !n.startsWith('shadow'))
+      const name = first[Math.floor(Math.random() * first.length)]
+      if (run(name) !== false) return void (hist.current = [name])
     }
     const add = (name: string, w: number) => {
       // what happened lately does not happen again
@@ -319,6 +328,7 @@ export function Ghost() {
     add('watch', 3)
     if (!low && inCorridor) add('stalk', 2)
     if (!low) add('appear', 2)
+    if (!low && inCorridor && g.discovered.length >= 1) add('advance', 2.2 * far)
     if (!low && set.jumpScares && g.discovered.length >= 2) add('behind', (intensity === 'extreme' ? 2 : 1) * far)
     if (set.chases && !low && inCorridor && g.discovered.length >= 1 && a.chaseCooldown <= 0 && p.z < -3 && p.z > -36) add('chase', intensity === 'extreme' ? 3 : 1.7)
     add('fly', low ? 2 : 2.4)
@@ -397,7 +407,9 @@ export function Ghost() {
       return
     }
     if ((name === 'behind' || name === 'chase') && !now) {
-      hush(1.5, () => run(name, true))
+      // usually the house goes quiet first, for no predictable time; sometimes there is no warning at all
+      if (Math.random() < 0.35) return run(name, true)
+      hush(0.7 + Math.random() * 2.4, () => run(name, true))
       cd(name, 20)
       return
     }
@@ -415,11 +427,26 @@ export function Ghost() {
           if ((rt.doorAngle[d.id] ?? 0) < 0.5) return false
           gh.pos.set(d.center[0] > 0 ? 0.9 : d.center[0] < 0 ? -0.9 : 0, 0, d.center[1] + (d.id === 'd8' ? 1.2 : 0))
         }
-        audio.whisper(at(gh.pos.x, gh.pos.z, 1.6), 0.35)
-        setState('watching', 6 + Math.random() * 3)
-        setTimeout(() => ai.current.state === 'watching' && canSee(gh.pos.x, gh.pos.z, 0.8) && react('startle', 900), 900)
-        if (Math.random() < 0.6) audio.wail(at(gh.pos.x, gh.pos.z, 1.6), 0.45)
+        a.turned = Math.random() < 0.4
+        if (Math.random() < 0.6) audio.whisper(at(gh.pos.x, gh.pos.z, 1.6), 0.35)
+        setState('watching', 5 + Math.random() * 6)
+        setTimeout(() => ai.current.state === 'watching' && !ai.current.turned && canSee(gh.pos.x, gh.pos.z, 0.8) && react('startle', 900), 900)
+        if (!a.turned && Math.random() < 0.6) audio.wail(at(gh.pos.x, gh.pos.z, 1.6), 0.45)
         cd('watch', 22)
+        break
+      }
+      case 'advance': {
+        // the lights fail. Each time they come back she is closer
+        const dz = rt.camDir.z < 0 ? -1 : 1, z = p.z + dz * (9.5 + Math.random() * 2)
+        if (roomAt(p.x, p.z) !== 0 || z < -37.5 || z > 1.4) return false
+        gh.pos.set((Math.random() - 0.5) * 1.2, 0, z)
+        a.turned = false
+        a.adv = { t: 1.4 + Math.random(), n: 2 + Math.floor(Math.random() * 3) }
+        audio.silence(3, 5)
+        audio.play('spark', { at: at(gh.pos.x, z, 2.4), vol: 0.9 })
+        rt.blackout = Math.max(rt.blackout, 0.35)
+        setState('advancing', 12)
+        cd('advance', 95)
         break
       }
       case 'fly': {
@@ -796,13 +823,41 @@ export function Ghost() {
             a.next = Math.max(a.next, 12)
           }
         }
+        // whoever spins round to check behind her will, once in a while, be right to
+        const swing = Math.atan2(Math.sin(rt.camYaw - a.yaw), Math.cos(rt.camYaw - a.yaw))
+        a.yaw += swing * Math.min(1, dt * 2.2)
+        if (!reading) a.turnCd -= dt
+        if (Math.abs(swing) > 1.5 && a.turnCd < 0 && !reading && !rt.frozen && !a.ending && !spiritsBusy() && set.intensity !== 'low' && g.discovered.length >= 1 && roomAt(p.x, p.z) === 0 && rt.richa.state === 'trapped') {
+          a.turnCd = Math.random() < 0.4 ? 90 : 18
+          // where the turn is about to end, which is where she just came from
+          const z = p.z - Math.sign(-Math.cos(a.yaw) || 1) * (3.9 + Math.random())
+          if (a.turnCd > 50 && z > -37.5 && z < 1.4) {
+            gh.pos.set(THREE.MathUtils.clamp(p.x * 0.5, -1, 1), 0, z)
+            a.turned = false
+            opNow.current = 1
+            setState('watching', 1.1)
+            react('startle', 1100)
+            audio.play('low', { vol: 0.9 })
+            audio.gasp(0.8)
+            rt.flashFlicker = Math.max(rt.flashFlicker, 0.35)
+            a.next = Math.max(a.next, 9)
+            break
+          }
+        }
         if (!reading && !rt.frozen && !a.ending && !spiritsBusy()) {
           const pace = set.intensity === 'extreme' ? 1.7 : set.intensity === 'low' ? 0.55 : 1
           a.next -= dt * pace
           if (a.next <= 0) {
-            // uneven on purpose: long lulls, now and then two in a row
-            a.next = Math.random() < 0.18 ? 4 + Math.random() * 3 : 10 + Math.random() * 11
-            pickEvent()
+            // no rhythm to learn: now and then two in a row, mostly a while, sometimes so long that she lets her guard down
+            const r = Math.random()
+            a.next = r < 0.2 ? 2.5 + Math.random() * 3.5 : r < 0.76 ? 8 + Math.random() * 10 : 20 + Math.random() * 13
+            // and sometimes the house draws breath, and nothing comes. Or it comes when she has stopped waiting for it
+            if (set.intensity !== 'low' && g.discovered.length >= 1 && Math.random() < 0.16) {
+              audio.silence(1.6 + Math.random() * 1.6, 5)
+              rt.flashFlicker = Math.max(rt.flashFlicker, 0.5)
+              if (Math.random() < 0.5) rt.lightsFlicker = Math.max(rt.lightsFlicker, 0.7)
+              a.next = Math.random() < 0.5 ? 4 + Math.random() * 3 : 11 + Math.random() * 6
+            } else pickEvent()
           }
         }
         break
@@ -854,9 +909,55 @@ export function Ghost() {
       }
       case 'watching': {
         targetOpacity = 1
-        gh.yaw = Math.atan2(toP.x, toP.z)
-        if (canSee(gh.pos.x, gh.pos.z, 0.9)) a.lookedAt += dt
+        const face = Math.atan2(toP.x, toP.z), seen = canSee(gh.pos.x, gh.pos.z, 0.9)
+        if (seen) a.lookedAt += dt
+        if (a.turned) {
+          gh.yaw = face + Math.PI
+          // she stands with her back turned, and lets the visitor look, or come closer. Then she is facing her
+          if (a.lookedAt > 1.8 || (dist < 6 && seen)) {
+            a.turned = false
+            a.lookedAt = 2.6
+            react('startle', 1000)
+            audio.gasp(0.6)
+            audio.play('low', { vol: 0.8 })
+            rt.lightsFlicker = Math.max(rt.lightsFlicker, 0.9)
+          }
+        } else gh.yaw += Math.atan2(Math.sin(face - gh.yaw), Math.cos(face - gh.yaw)) * Math.min(1, dt * 16)
         if (a.t > a.duration || dist < 3.2 || a.lookedAt > 4.5) setState('disappearing')
+        break
+      }
+      case 'advancing': {
+        gh.yaw = Math.atan2(toP.x, toP.z)
+        const dark = rt.blackout > 0.12
+        targetOpacity = 1
+        if ((a.adv.t -= dt) < 0) {
+          // sometimes the dark comes and she has not moved, which is worse
+          a.adv.t = 0.75 + Math.random() * 1.5
+          rt.blackout = 0.42
+          rt.flashFlicker = Math.max(rt.flashFlicker, 0.42)
+          audio.play('spark', { at: { x: gh.pos.x, y: 2.4, z: gh.pos.z }, vol: 0.7 })
+          if (Math.random() < 0.82) {
+            a.adv.n--
+            const step = Math.min(dist - 1.5, 2.3 + Math.random() * 1.2)
+            if (step > 0) gh.pos.addScaledVector(toP.clone().normalize(), step)
+            audio.footstep({ x: gh.pos.x, y: 0, z: gh.pos.z }, 0.8, true)
+          }
+          if (a.adv.n <= 0 || dist < 3.4) {
+            // the last time the lights come back there is nobody in the corridor
+            opNow.current = 0
+            rt.blackout = 1.1
+            rt.flashFlicker = 1.1
+            const end = Math.random(), bx = p.x - rt.camDir.x * 0.8, bz = p.z - rt.camDir.z * 0.8
+            if (end < 0.45) setTimeout(() => audio.play('breathGhost', { at: { x: bx, y: 1.6, z: bz }, vol: 1, near: 1.2 }), 700)
+            else if (end < 0.75 && set.jumpScares) setTimeout(() => (audio.scream({ x: bx, y: 1.6, z: bz }, 0.7), react('fear', 900)), 900)
+            setState('hidden')
+            a.next = Math.max(a.next, 7)
+            break
+          }
+        }
+        if (a.t > 0.8 && !dark && dist < 7) react('startle', 700)
+        // out of the corridor, or turning her back on it, breaks it
+        if (roomAt(p.x, p.z) !== 0 || dist > 15 || a.t > a.duration) setState('disappearing')
         break
       }
       case 'stalking': {
@@ -952,7 +1053,7 @@ export function Ghost() {
         break
       }
       case 'cooldown': {
-        if (a.t > (set.intensity === 'extreme' ? 6 : 12)) setState('hidden')
+        if (a.t > (set.intensity === 'extreme' ? 4 : 7)) setState('hidden')
         break
       }
     }

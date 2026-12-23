@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 
 // Per-frame mutable game data. Kept outside React state so 60fps updates never re-render.
-export type AvatarAction = 'none' | 'door' | 'fear' | 'lookback' | 'wake' | 'pickup' | 'listen' | 'chained' | 'grabbed' | 'cower' | 'startle' | 'relief' | 'calm'
+export type AvatarAction = 'none' | 'door' | 'fear' | 'lookback' | 'wake' | 'pickup' | 'listen' | 'chained' | 'grabbed' | 'cower' | 'startle' | 'relief' | 'calm' | 'hug'
 
 export type Who = 'girl' | 'shadow' | 'widow'
 export type Spirit = { pos: THREE.Vector3; yaw: number; op: number; goal: number; mode: string; t: number; dur: number; seen: number; dist: number; stand: number; moving: number; arm: number; data: any }
@@ -13,6 +13,8 @@ export const rt = {
   speed: 0,
   /** share of the game's files downloaded so far, 0..1 */
   load: 0,
+  /** share of the shaders built so far, 0..1 (slow in Safari, quick elsewhere) */
+  prepared: 0,
   /** metres per step, from the walk cycle, so footsteps sound when feet land */
   stride: 0.7,
   moving: false,
@@ -51,6 +53,8 @@ export const rt = {
   dread: 0,
   /** the filmed escape is running: it moves the runners, the ghosts and the camera */
   cine: false,
+  /** what the filmed escape asks of both faces: out of breath, screaming, in tears, smiling, eyes shut, looking at each other */
+  mood: { pant: 0, scream: 0, tears: 0, smile: 0, shut: 0, look: 0 },
   /** hand in hand: 0 = apart, 1 = holding; the point where their hands meet, in the world */
   link: { k: 0, at: new THREE.Vector3() },
   spirits: { girl: spirit(), shadow: spirit(), widow: spirit() },

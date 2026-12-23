@@ -1,7 +1,7 @@
 import * as THREE from 'three'
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, useFrame, useThree, advance } from '@react-three/fiber'
-import { PerformanceMonitor } from '@react-three/drei'
+import { PerformanceMonitor, useGLTF } from '@react-three/drei'
 import { EffectComposer, Bloom, Vignette, Noise, ChromaticAberration } from '@react-three/postprocessing'
 import { BlendFunction } from 'postprocessing'
 import { Mansion } from './Mansion'
@@ -129,6 +129,9 @@ mgr.onStart = (_, l, t) => ((got = l), (want = t), (rt.load = t ? l / t : 0))
 mgr.onProgress = (_, l, t) => ((got = l), (want = t), (rt.load = l / t))
 const pending = () => got < want
 preloadCast()
+// the furniture follows while the opening plays, so there is little left to wait for at the door
+const FURNITURE = ['ArmChair_01', 'Chandelier_01', 'ClassicNightstand_01', 'GothicBed_01', 'GothicCabinet_01', 'GothicCommode_01', 'Rockingchair_01', 'SchoolDesk_01', 'Television_01', 'WoodenTable_01', 'book_encyclopedia_set_01', 'dead_tree_0', 'dead_tree_1', 'fancy_picture_frame_01', 'hanging_picture_frame_01', 'large_iron_gate', 'marble_bust_01', 'metal_office_desk', 'ornate_mirror_01', 'side_table_01', 'treasure_chest', 'vintage_grandfather_clock_01', 'vintage_microscope', 'vintage_telephone_wall_clock', 'wheelchair_01', 'wooden_bookshelf_worn', 'wooden_display_shelves_01']
+FURNITURE.forEach((n) => useGLTF.preload(`/models/props/${n}.glb`))
 
 /** lowers the resolution a little when the machine cannot keep up, and raises it again when it can */
 function AdaptiveQuality({ range }: { range: [number, number] }) {
@@ -137,15 +140,127 @@ function AdaptiveQuality({ range }: { range: [number, number] }) {
   return <PerformanceMonitor factor={1} step={0.2} bounds={() => [38, 56]} flipflops={4} onChange={({ factor }) => setDpr(+(min + (max - min) * factor).toFixed(2))} />
 }
 
-function Loaded() {
+/**
+ * Draws one of everything, hidden or not, into a tiny picture nobody sees. That builds what compiling alone does
+ * not reach: shadow shapes, the mirror's reflection, things behind closed doors.
+ */
+async function rehearse(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, target: THREE.WebGLRenderTarget | null, go: () => boolean) {
+  const kinds = new Map<string, THREE.Object3D>()
+  scene.traverse((o: any) => {
+    if (!o.material || o.isLight) return
+    const m = Array.isArray(o.material) ? o.material.map((x: any) => x.uuid).join() : o.material.uuid
+    const k = [m, o.isSkinnedMesh, o.isInstancedMesh, o.castShadow, !!o.geometry?.morphAttributes?.position].join()
+    if (!kinds.has(k)) kinds.set(k, o)
+  })
+  const list = [...kinds.values()], layers = camera.layers.mask
+  for (let i = 0; i < list.length && go(); i += 8) {
+    const undo: (() => void)[] = []
+    for (const o of list.slice(i, i + 8)) {
+      const culled = o.frustumCulled
+      o.frustumCulled = false
+      undo.push(() => (o.frustumCulled = culled))
+      for (let q: THREE.Object3D | null = o; q; q = q.parent) {
+        if (q.visible) continue
+        const at = q
+        // the number of lights must stay what it will be in play
+        at.traverse((l: any) => {
+          if (l.isLight && l.visible) {
+            l.visible = false
+            undo.push(() => (l.visible = true))
+          }
+        })
+        at.visible = true
+        undo.push(() => (at.visible = false))
+      }
+    }
+    camera.layers.enable(1)
+    gl.setRenderTarget(target)
+    try {
+      gl.render(scene, camera)
+    } finally {
+      gl.setRenderTarget(null)
+      camera.layers.mask = layers
+      undo.reverse().forEach((f) => f())
+    }
+    await new Promise((r) => setTimeout(r, 0))
+  }
+}
+
+/**
+ * What happens behind the loading screen, once every file is in:
+ *   1. all shaders are compiled side by side by the driver, instead of one after another while frames are being drawn
+ *   2. textures go to the graphics card a few at a time
+ *   3. frames are drawn until they come steadily
+ * and only then does the curtain rise.
+ */
+function Curtain({ roll }: { roll: () => void }) {
+  const get = useThree((s) => s.get)
   const setLoaded = useGame((s) => s.setLoaded)
-  const st = useRef({ idle: 0, t0: performance.now(), done: false })
-  useFrame(() => {
-    const s = st.current
-    if (s.done) return
-    // curtain up once every model and texture has arrived and been drawn a few times
-    s.idle = pending() ? 0 : s.idle + 1
-    if (s.idle < 12 && performance.now() - s.t0 < 45000) return
+  const steady = useRef({ on: false, n: 0, t0: 0, done: false })
+  useEffect(() => {
+    let live = true
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+    const t0 = performance.now()
+    ;(async () => {
+      const { gl, scene, camera } = get()
+      if (!import.meta.env.DEV) gl.debug.checkShaderErrors = false // asking for errors makes the browser wait for each shader
+      try {
+        // files that ask for more files: quiet for a moment means finished
+        for (let q = 0; q < 4 && performance.now() - t0 < 45000; q = pending() ? 0 : q + 1) await wait(50)
+        if (!live) return
+        // the same kind of target the scene is really drawn to, or every shader would be built twice
+        const like = useGame.getState().settings.graphics === 'low' ? null : new THREE.WebGLRenderTarget(64, 64, { type: THREE.HalfFloatType })
+        gl.setRenderTarget(like)
+        const building = [...(gl.compile(scene, camera) as unknown as Set<THREE.Material>)]
+        gl.setRenderTarget(null)
+        // Chrome builds them side by side. Safari builds each one when it is first used, on the page's own thread:
+        // use them one by one and let the page breathe in between, so the loading screen never freezes
+        const until = performance.now() + 30000
+        for (let i = 0; i < building.length && live && performance.now() < until; ) {
+          const t = performance.now(), program = (gl.properties.get(building[i]) as any).currentProgram
+          const ready = !program || program.isReady()
+          if (ready) {
+            program?.getUniforms() // finishes the build
+            i++
+          }
+          rt.prepared = i / building.length
+          if (!ready) await wait(10)
+          else if (performance.now() - t > 12) await new Promise((r) => setTimeout(r, 24))
+        }
+        const seen = new Set<THREE.Texture>()
+        scene.traverse((o: any) => {
+          for (const m of o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [])
+            for (const v of Object.values(m)) if ((v as any)?.isTexture && !(v as any).isRenderTargetTexture && (v as THREE.Texture).image) seen.add(v as THREE.Texture)
+        })
+        let slice = performance.now()
+        for (const t of seen) {
+          if (!live) return
+          gl.initTexture(t)
+          if (performance.now() - slice > 14) {
+            await wait(0)
+            slice = performance.now()
+          }
+        }
+        await rehearse(gl, scene, camera, like, () => live)
+        like?.dispose()
+      } catch {
+        /* whatever could not be prepared is simply prepared when it is first drawn */
+      }
+      if (!live) return
+      steady.current.on = true
+      steady.current.t0 = performance.now()
+      roll()
+    })()
+    return () => {
+      live = false
+    }
+  }, [])
+  useFrame((_, dt) => {
+    const s = steady.current
+    if (!s.on || s.done) return
+    s.n = dt < 0.034 ? s.n + 1 : 0
+    // a slow machine never gets steady: after a moment, open anyway
+    if (s.n < 14 && performance.now() - s.t0 < 2500) return
     s.done = true
     setLoaded(true)
   })
@@ -173,9 +288,12 @@ function Post({ graphics }: { graphics: string }) {
 
 export default function Game() {
   const graphics = useGame((s) => s.settings.graphics)
+  const loaded = useGame((s) => s.loaded)
+  const [rolling, setRolling] = useState(false)
   const dpr: [number, number] = graphics === 'low' ? [0.6, 1] : graphics === 'medium' ? [0.75, 1.5] : [1, 2]
   return (
     <Canvas
+      frameloop={rolling ? 'always' : 'never'} // not one frame before Curtain has prepared everything
       className="game-canvas"
       shadows={graphics !== 'low' ? { type: THREE.PCFSoftShadowMap } : false}
       dpr={dpr}
@@ -183,7 +301,7 @@ export default function Game() {
       camera={{ fov: 62, near: 0.05, far: 120, position: [0, 1.6, 3] }}
     >
       <SceneSetup />
-      <AdaptiveQuality range={dpr} />
+      {loaded && <AdaptiveQuality range={dpr} />}
       <LightPool />
       <Mansion />
       <Doors />
@@ -198,7 +316,7 @@ export default function Game() {
       <DecorClock />
       <Escape />
       <AudioDriver />
-      <Loaded />
+      <Curtain roll={() => setRolling(true)} />
       {import.meta.env.DEV && <DevHandle />}
       <Post graphics={graphics} />
     </Canvas>

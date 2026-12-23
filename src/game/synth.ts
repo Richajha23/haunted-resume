@@ -42,9 +42,22 @@ export class SynthEngine {
     this.master = ctx.createGain()
     this.master.gain.value = this.enabled ? this.volume : 0
     const comp = ctx.createDynamicsCompressor()
-    comp.threshold.value = -14
-    this.master.connect(comp).connect(ctx.destination)
+    comp.threshold.value = -12
+    comp.ratio.value = 3
+    comp.attack.value = 0.006
+    comp.release.value = 0.3
+    // a fast limiter after it: a scream may be loud, never distorted
+    const limit = ctx.createDynamicsCompressor()
+    limit.threshold.value = -6
+    limit.knee.value = 2
+    limit.ratio.value = 20
+    limit.attack.value = 0.001
+    limit.release.value = 0.12
+    const trim = ctx.createGain()
+    trim.gain.value = 0.78
+    this.master.connect(comp).connect(trim).connect(limit).connect(ctx.destination)
     this.sfx = ctx.createGain()
+    this.sfx.gain.value = 1.7
     this.sfx.connect(this.master)
     this.ambBus = ctx.createGain()
     this.ambBus.gain.value = 0
