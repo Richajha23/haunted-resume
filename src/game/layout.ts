@@ -140,23 +140,53 @@ export const propBoxes: Box[] = [
   // corridor staircase (east side, rising north)
   { minX: 0.85, maxX: 2, minZ: -36.5, maxZ: -27, kind: 'solid' },
   // corridor side table & chair
-  { minX: -1.95, maxX: -1.45, minZ: -10.6, maxZ: -9.4, kind: 'solid' },
+  { minX: -1.95, maxX: -1.3, minZ: -10.4, maxZ: -9.6, kind: 'solid' },
+  // hall: grandfather clock, commode, wheelchair, rocking chair
+  { minX: -1.95, maxX: -1.15, minZ: -16.8, maxZ: -15.8, kind: 'solid' },
+  { minX: 1.28, maxX: 1.95, minZ: -10.6, maxZ: -9.4, kind: 'solid' },
+  { minX: -1.75, maxX: -0.8, minZ: -26.05, maxZ: -25.15, kind: 'solid' },
+  { minX: 0.92, maxX: 1.75, minZ: -18.8, maxZ: -18.0, kind: 'solid' },
   // room 1: bed, nightstand, dresser
   { minX: -8.9, maxX: -6.6, minZ: -5.2, maxZ: -2.9, kind: 'solid' },
   { minX: -8.9, maxX: -8.2, minZ: -6.2, maxZ: -5.5, kind: 'solid' },
   { minX: -4.5, maxX: -2.6, minZ: -2.6, maxZ: -2.1, kind: 'solid' },
+  // room 1: cabinet, rocking chair
+  { minX: -4.0, maxX: -2.4, minZ: -9.9, maxZ: -8.85, kind: 'solid' },
+  { minX: -8.35, maxX: -7.45, minZ: -9.1, maxZ: -8.1, kind: 'solid' },
   // room 2: holo table
   { minX: 4.8, maxX: 6.4, minZ: -6.8, maxZ: -5.2, kind: 'solid' },
+  // room 2: desks along both walls, machines, television, wheelchair
+  { minX: 2.75, maxX: 8.45, minZ: -9.9, maxZ: -8.95, kind: 'solid' },
+  { minX: 2.95, maxX: 8.45, minZ: -3.05, maxZ: -2.1, kind: 'solid' },
+  { minX: 8.28, maxX: 8.9, minZ: -8.28, maxZ: -6.92, kind: 'solid' },
+  { minX: 8.28, maxX: 8.9, minZ: -5.08, maxZ: -3.72, kind: 'solid' },
+  { minX: 2.6, maxX: 3.4, minZ: -8.05, maxZ: -7.15, kind: 'solid' },
+  // room 3: armchair
+  { minX: -3.3, maxX: -2.4, minZ: -17.55, maxZ: -16.7, kind: 'solid' },
+  // room 4: desks, server rack, televisions, school desk
+  { minX: 3.45, maxX: 7.55, minZ: -17.9, maxZ: -16.95, kind: 'solid' },
+  { minX: 7.95, maxX: 8.9, minZ: -14.95, maxZ: -13.05, kind: 'solid' },
+  { minX: 2.15, maxX: 3.0, minZ: -11.0, maxZ: -10.2, kind: 'solid' },
+  { minX: 6.0, maxX: 7.35, minZ: -10.9, maxZ: -10.3, kind: 'solid' },
+  { minX: 7.75, maxX: 8.5, minZ: -11.4, maxZ: -10.6, kind: 'solid' },
+  // room 5: cabinets, commode, clock
+  { minX: -8.9, maxX: -8.2, minZ: -25.3, maxZ: -18.7, kind: 'solid' },
+  { minX: -2.95, maxX: -2.1, minZ: -25.9, maxZ: -24.85, kind: 'solid' },
+  { minX: -2.8, maxX: -2.1, minZ: -18.9, maxZ: -18.1, kind: 'solid' },
   // room 3: bench
   { minX: -6.4, maxX: -4.6, minZ: -14.4, maxZ: -13.6, kind: 'solid' },
   // room 5: centre pedestal
   { minX: -5.9, maxX: -5.1, minZ: -22.4, maxZ: -21.6, kind: 'solid' },
   // room 6: shelves & reading table
-  { minX: 8.4, maxX: 9, minZ: -25.8, maxZ: -18.2, kind: 'solid' },
-  { minX: 2.2, maxX: 8.4, minZ: -25.9, maxZ: -25.4, kind: 'solid' },
-  { minX: 2.2, maxX: 8.4, minZ: -18.6, maxZ: -18.1, kind: 'solid' },
+  { minX: 8.33, maxX: 9, minZ: -25.8, maxZ: -18.2, kind: 'solid' },
+  { minX: 2.2, maxX: 8.4, minZ: -25.9, maxZ: -25.33, kind: 'solid' },
+  { minX: 2.2, maxX: 8.4, minZ: -18.67, maxZ: -18.1, kind: 'solid' },
   // room 7: chest & shelves
-  { minX: -8.1, maxX: -6.9, minZ: -30.6, maxZ: -29.4, kind: 'solid' },
+  { minX: -7.95, maxX: -7.1, minZ: -30.6, maxZ: -29.4, kind: 'solid' },
+  { minX: -7.7, maxX: -3.3, minZ: -26.75, maxZ: -26.1, kind: 'solid' },
+  { minX: -7.7, maxX: -3.3, minZ: -33.9, maxZ: -33.25, kind: 'solid' },
+  { minX: -8.95, maxX: -8.5, minZ: -28.15, maxZ: -27.05, kind: 'solid' },
+  { minX: -3.5, maxX: -2.7, minZ: -33.0, maxZ: -32.2, kind: 'solid' },
 ]
 
 // ---- interactive objects ----

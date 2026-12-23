@@ -3,6 +3,8 @@ import { useMemo, useRef, useEffect, useState, Suspense, Component, ReactNode } 
 import { useFrame } from '@react-three/fiber'
 import { useGLTF, useAnimations } from '@react-three/drei'
 import { rt } from './runtime'
+import { avatarRefs } from './refs'
+import { PlayerCharacter, RichaCharacter } from './Characters'
 import { useGame } from '../state/store'
 
 // ------------------------------------------------------------------------------------------
@@ -16,7 +18,7 @@ import { useGame } from '../state/store'
 // The game detects the file automatically and uses it instead. See README.md.
 // ------------------------------------------------------------------------------------------
 
-export const avatarRefs = { hand: null as THREE.Object3D | null }
+export { avatarRefs }
 
 const SKIN = '#c8937a'
 const SWEATER = '#e8e4dc' // fitted white tank crop top
@@ -543,8 +545,15 @@ export function useGlbAvailable(url = AVATAR_GLB) {
 }
 
 export function Avatar({ glb, who = 'richa' }: { glb: boolean; who?: Who }) {
-  if (who === 'visitor') return <ProceduralAvatar who="visitor" />
-  if (!glb) return <ProceduralAvatar />
+  // the jointed figure is only a safety net while a model loads, or if one is missing
+  if (who === 'visitor' || !glb) {
+    const back = <ProceduralAvatar who={who} />
+    return (
+      <Boundary fallback={back}>
+        <Suspense fallback={null}>{who === 'visitor' ? <PlayerCharacter /> : <RichaCharacter />}</Suspense>
+      </Boundary>
+    )
+  }
   return (
     <Boundary fallback={<ProceduralAvatar />}>
       <Suspense fallback={<ProceduralAvatar />}>

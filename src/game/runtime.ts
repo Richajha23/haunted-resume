@@ -7,6 +7,10 @@ export const rt = {
   player: new THREE.Vector3(0, 0, 0.5),
   playerYaw: 0,
   speed: 0,
+  /** share of the game's files downloaded so far, 0..1 */
+  load: 0,
+  /** metres per step, from the walk cycle, so footsteps sound when feet land */
+  stride: 0.7,
   moving: false,
   running: false,
   camYaw: 0,
@@ -21,7 +25,7 @@ export const rt = {
   teleport: null as null | { x: number; z: number; yaw: number },
   action: 'none' as AvatarAction,
   actionT: 0,
-  ghost: { pos: new THREE.Vector3(0, 0, -60), yaw: 0, opacity: 0, visible: false, state: 'hidden' as string, dist: 99 },
+  ghost: { pos: new THREE.Vector3(0, 0, -60), yaw: 0, opacity: 0, visible: false, state: 'hidden' as string, dist: 99, /** she is in the camera's face */ scare: false },
   flashFlicker: 0,
   lightsFlicker: 0,
   lightning: 0,

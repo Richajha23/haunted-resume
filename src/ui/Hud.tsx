@@ -214,17 +214,6 @@ export function Scare() {
   if (!scare) return null
   return (
     <div className={'scare ' + scare} aria-hidden="true">
-      {scare === 'jump' && (
-        <div className="scare-face">
-          <div className="hair" />
-          <div className="eye l"><i /></div>
-          <div className="eye r"><i /></div>
-          <div className="tear l" />
-          <div className="tear r" />
-          <div className="cracks" />
-          <div className="mouth" />
-        </div>
-      )}
       <div className="scare-text">SHE FOUND YOU</div>
     </div>
   )

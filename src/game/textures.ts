@@ -147,37 +147,6 @@ export function ceilingTex() {
   return finish('ceil', c)
 }
 
-export function doorTex(tone = '#3b2416') {
-  const key = 'door' + tone
-  if (cache.has(key)) return cache.get(key)!
-  const [c, ctx] = canvas(256, 512)
-  const r = rand(23)
-  ctx.fillStyle = tone
-  ctx.fillRect(0, 0, 256, 512)
-  for (let k = 0; k < 120; k++) {
-    ctx.strokeStyle = `rgba(0,0,0,${0.06 + r() * 0.12})`
-    ctx.beginPath()
-    const x = r() * 256
-    ctx.moveTo(x, 0)
-    ctx.bezierCurveTo(x + (r() - 0.5) * 10, 170, x + (r() - 0.5) * 10, 340, x, 512)
-    ctx.stroke()
-  }
-  const panel = (x: number, y: number, w: number, h: number) => {
-    ctx.strokeStyle = 'rgba(0,0,0,0.6)'
-    ctx.lineWidth = 6
-    ctx.strokeRect(x, y, w, h)
-    ctx.strokeStyle = 'rgba(255,220,180,0.08)'
-    ctx.lineWidth = 2
-    ctx.strokeRect(x + 5, y + 5, w - 10, h - 10)
-  }
-  panel(30, 30, 196, 190)
-  panel(30, 250, 90, 230)
-  panel(136, 250, 90, 230)
-  grime(ctx, 256, 512, r, 20, 'rgba(0,0,0,0.4)', 60)
-  cracks(ctx, 256, 512, r, 3)
-  return finish(key, c, false)
-}
-
 export function rugTex() {
   if (cache.has('rug')) return cache.get('rug')!
   const [c, ctx] = canvas(256, 512)
@@ -228,57 +197,6 @@ export function webTex() {
   return finish('web', c, false, false)
 }
 
-/** Victorian-style portrait. variant 'calm' or 'scream' for the paranormal swap. */
-export function portraitTex(seed: number, variant: 'calm' | 'scream' = 'calm') {
-  const key = `portrait${seed}${variant}`
-  if (cache.has(key)) return cache.get(key)!
-  const [c, ctx] = canvas(256, 320)
-  const r = rand(seed)
-  const bg = ctx.createRadialGradient(128, 130, 10, 128, 160, 200)
-  bg.addColorStop(0, '#3a2d22')
-  bg.addColorStop(1, '#0c0806')
-  ctx.fillStyle = bg
-  ctx.fillRect(0, 0, 256, 320)
-  // shoulders
-  ctx.fillStyle = r() > 0.5 ? '#14100e' : '#221418'
-  ctx.beginPath()
-  ctx.ellipse(128, 330, 110, 90, 0, Math.PI, 0)
-  ctx.fill()
-  // neck & face
-  ctx.fillStyle = '#9c8270'
-  ctx.fillRect(112, 190, 32, 50)
-  ctx.beginPath()
-  ctx.ellipse(128, 150, 50, 64, 0, 0, Math.PI * 2)
-  ctx.fill()
-  // hair
-  ctx.fillStyle = '#120c0a'
-  ctx.beginPath()
-  ctx.ellipse(128, 112, 58, 40, 0, Math.PI, 0)
-  ctx.fill()
-  ctx.fillRect(70, 110, 16, 90)
-  ctx.fillRect(170, 110, 16, 90)
-  // eyes
-  ctx.fillStyle = variant === 'scream' ? '#000' : '#2a1d16'
-  if (variant === 'scream') {
-    ctx.beginPath(); ctx.ellipse(108, 145, 12, 16, 0, 0, Math.PI * 2); ctx.fill()
-    ctx.beginPath(); ctx.ellipse(148, 145, 12, 16, 0, 0, Math.PI * 2); ctx.fill()
-    ctx.fillStyle = '#8B0000'
-    ctx.fillRect(104, 160, 3, 30)
-    ctx.fillRect(150, 160, 3, 24)
-    ctx.fillStyle = '#000'
-    ctx.beginPath(); ctx.ellipse(128, 190, 14, 22, 0, 0, Math.PI * 2); ctx.fill()
-  } else {
-    ctx.fillRect(100, 143, 16, 5)
-    ctx.fillRect(140, 143, 16, 5)
-    ctx.fillStyle = '#5a3a33'
-    ctx.fillRect(116, 186, 24, 4)
-  }
-  grime(ctx, 256, 320, r, 18, 'rgba(0,0,0,0.45)', 70)
-  cracks(ctx, 256, 320, r, 3)
-  return finish(key, c, false)
-}
-
-/** Text screen for terminals / frames / certificates. */
 export function textTex(
   key: string,
   lines: string[],

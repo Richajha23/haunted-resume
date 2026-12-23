@@ -7,13 +7,17 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { rt, bus } from './runtime'
 import { Avatar, useGlbAvailable } from './Avatar'
+import { richaWrists } from './Characters'
 import { activeBoxes, resolve } from './collision'
-import { doorById, roomAt } from './layout'
+import { CORRIDOR_H, doorById, roomAt } from './layout'
 import { audio } from './audio'
+import { VLight } from './lights'
 import { useGame } from '../state/store'
 
 const HOME = { x: 0, z: -44.2 }
 const RADIUS = 0.26
+const LINKS = 46
+const M = new THREE.Matrix4(), Qa = new THREE.Quaternion(), Qb = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), ONE = new THREE.Vector3(1, 1, 1)
 
 /** puts the exit doors back the way a fresh game expects them */
 export function resetRescueDoors() {
@@ -30,7 +34,7 @@ export function Richa() {
   const body = useRef<THREE.Group>(null!)
   const seal = useRef<THREE.Group>(null!)
   const chains = useRef<THREE.Group>(null!)
-  const glow = useRef<THREE.PointLight>(null!)
+  const glow = useRef(2)
   const seals = useGame((s) => s.seals)
   const ai = useRef({
     trail: [] as { x: number; z: number }[],
@@ -46,6 +50,15 @@ export function Richa() {
   )
   const ringMat = useMemo(() => new THREE.MeshBasicMaterial({ color: '#b3122a', transparent: true, opacity: 0.85, toneMapped: false, side: THREE.DoubleSide }), [])
   const chainMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#3a3a3e', roughness: 0.4, metalness: 0.85 }), [])
+
+  const links = useMemo(() => {
+    const g = new THREE.TorusGeometry(0.024, 0.0075, 6, 12)
+    g.scale(1, 1.55, 1)
+    const m = new THREE.InstancedMesh(g, chainMat, LINKS * 2)
+    m.castShadow = true
+    m.frustumCulled = false
+    return m
+  }, [])
 
   // fresh game: chained in the hall
   useEffect(() => {
@@ -252,8 +265,33 @@ export function Richa() {
       m.color.set(broken ? '#3a3f4a' : '#ff2a3a')
       m.opacity = (broken ? 0.35 : 0.8 + Math.sin(t * 3 + i) * 0.15) * fade
     })
-    chains.current.visible = !freeing || A.freeT < 0.35
-    glow.current.intensity = R.state === 'trapped' ? 2.2 + Math.sin(t * 2.2) * 0.8 : freeing ? Math.max(0, 6 * (1 - A.freeT)) : 0
+    const drop = freeing ? A.freeT * A.freeT * 4.9 : 0
+    links.visible = chains.current.visible = !freeing || drop < 4
+    if (links.visible && (roomAt(p.x, p.z) === 8 || p.z < -30)) {
+      ;(['Left', 'Right'] as const).forEach((sd, k) => {
+        const w = richaWrists[sd]
+        const top = new THREE.Vector3(HOME.x + (k ? -1 : 1) * 1.25 * Math.cos(R.yaw), CORRIDOR_H, HOME.z - (k ? -1 : 1) * 1.25 * Math.sin(R.yaw))
+        const dir = new THREE.Vector3().subVectors(w, top)
+        const len = dir.length()
+        dir.normalize()
+        Qa.setFromUnitVectors(UP, dir)
+        const sag = freeing ? 0 : 0.05 + Math.sin(t * 2.1 + k) * 0.012
+        for (let i = 0; i < LINKS; i++) {
+          const u = i / (LINKS - 1)
+          const at = top.clone().addScaledVector(dir, u * len)
+          at.y -= Math.sin(u * Math.PI) * sag + drop * (0.4 + u)
+          if (at.y < 0.02) at.y = 0.02
+          Qb.setFromAxisAngle(UP, (i % 2) * (Math.PI / 2))
+          links.setMatrixAt(k * LINKS + i, M.compose(at, Qb.premultiply(Qa), ONE))
+        }
+        const cuff = chains.current.children[k]
+        cuff.position.copy(w)
+        cuff.position.y -= drop
+        cuff.rotation.set(Math.PI / 2 + 0.5, 0, 0)
+      })
+      links.instanceMatrix.needsUpdate = true
+    }
+    glow.current = R.state === 'trapped' ? 2.2 + Math.sin(t * 2.2) * 0.8 : freeing ? Math.max(0, 6 * (1 - A.freeT)) : 0
   })
 
   return (
@@ -283,20 +321,16 @@ export function Richa() {
           )
         })}
       </group>
-      {/* chains from her wrists to the ceiling */}
-      <group ref={chains} position={[HOME.x, 0, HOME.z]}>
-        {[-1, 1].map((sd) => (
-          <group key={sd}>
-            <mesh material={chainMat} position={[sd * 0.3, 2.95, 0]} rotation={[0, 0, sd * 0.2]}>
-              <cylinderGeometry args={[0.018, 0.018, 1.75, 6]} />
-            </mesh>
-            <mesh material={chainMat} position={[sd * 0.13, 2.1, 0]}>
-              <torusGeometry args={[0.045, 0.016, 6, 12]} />
-            </mesh>
-          </group>
+      {/* iron links from the ceiling to her wrists; they tighten and shake as she pulls */}
+      <primitive object={links} />
+      <group ref={chains}>
+        {(['Left', 'Right'] as const).map((sd) => (
+          <mesh key={sd} name={sd} material={chainMat} castShadow>
+            <torusGeometry args={[0.042, 0.013, 8, 18]} />
+          </mesh>
         ))}
       </group>
-      <pointLight ref={glow} position={[HOME.x, 0.6, HOME.z]} color="#ff2236" intensity={2} distance={6} decay={1.8} />
+      <VLight pos={[HOME.x, 0.6, HOME.z]} color="#ff2236" intensity={2} distance={6} live={() => glow.current} />
     </group>
   )
 }

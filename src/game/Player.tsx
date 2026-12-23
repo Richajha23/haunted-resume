@@ -299,6 +299,15 @@ function usePointer() {
   }, [gl, camera, scene])
 }
 
+// ---------- light caught in the dusty air ----------
+const beamGeo = new THREE.CylinderGeometry(1.75, 0.02, 4.6, 40, 1, true).translate(0, 2.3, 0).rotateX(Math.PI / 2)
+const beamMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { k: { value: 0 } },
+  vertexShader: `varying float z; varying vec3 n, v; void main(){ z=position.z/4.6; vec4 m=modelViewMatrix*vec4(position,1.); v=-m.xyz; n=normalMatrix*normal; gl_Position=projectionMatrix*m; }`,
+  fragmentShader: `uniform float k; varying float z; varying vec3 n, v; void main(){ float f=pow(abs(dot(normalize(n),normalize(v))),2.4);
+    gl_FragColor=vec4(vec3(1.,.93,.8)*k*f*pow(1.-z,1.8)*smoothstep(.0,.05,z)*smoothstep(.2,1.4,length(v)),1.); }`,
+})
+
 // ---------- the player ----------
 export function Player() {
   const body = useRef<THREE.Group>(null!)
@@ -307,7 +316,8 @@ export function Player() {
   const spotTarget = useMemo(() => new THREE.Object3D(), [])
   const lensMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#fff7e0', emissive: '#fff2c8', emissiveIntensity: 0, side: THREE.DoubleSide }), [])
   const { camera } = useThree()
-  const st = useRef({ stride: 0, lastRoom: -1, introT: 0 })
+  const st = useRef({ stride: 0, lastRoom: -1, introT: 0, dist: 3, sway: 0 })
+  const beam = useRef<THREE.Mesh>(null!)
   const tmp = useMemo(() => ({ v: new THREE.Vector3(), w: new THREE.Vector3(), hand: new THREE.Vector3() }), [])
   const shadows = useGame((s) => s.settings.graphics !== 'low')
   useKeyboard()
@@ -329,18 +339,28 @@ export function Player() {
       rt.frozen = true
       rt.camPitch = -0.5
       g.setObjective('Somewhere in this house, a girl is screaming…')
-      const t1 = setTimeout(() => {
+      let t1 = 0, t2 = 0
+      const wake = () => {
+      t1 = window.setTimeout(() => {
         audio.scream({ x: 0, y: 1.6, z: -44 }, 0.7, true)
         rt.camPitch = -0.05
       }, 1400)
-      const t2 = setTimeout(() => {
+      t2 = window.setTimeout(() => {
         rt.frozen = false
         useGame.getState().toggleFlashlight(true)
         audio.spark()
         useGame.getState().setObjective('Find Richa. Read a memory in each room to break the 7 seals.')
         useGame.getState().notify('FIND RICHA', 'Richa Kumari is trapped in this mansion. Learn who she is, break the 7 seals that hold her, and get her out.')
       }, 4200)
+      }
+      // the opening moment waits until the mansion has finished loading
+      const un = useGame.subscribe((s) => {
+        if (!s.loaded || t1) return
+        un()
+        wake()
+      })
       return () => {
+        un()
         clearTimeout(t1)
         clearTimeout(t2)
       }
@@ -429,7 +449,7 @@ export function Player() {
       diff = Math.atan2(Math.sin(diff), Math.cos(diff))
       rt.playerYaw += diff * Math.min(1, dt * 10)
       st.current.stride += moved
-      if (st.current.stride > (running ? 0.95 : 0.7)) {
+      if (st.current.stride > rt.stride) {
         st.current.stride = 0
         audio.footstep({ x: p.x, y: 0, z: p.z }, running ? 0.8 : 0.45)
       }
@@ -519,7 +539,7 @@ export function Player() {
 
     // ----- camera -----
     const fp = set.firstPerson
-    me.current.visible = !fp
+    me.current.visible = !fp && !rt.ghost.scare
     body.current.visible = fp
     const pitch = rt.camPitch
     const f = tmp.v.set(-Math.sin(rt.camYaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(rt.camYaw) * Math.cos(pitch))
@@ -541,17 +561,34 @@ export function Player() {
       const hl = Math.hypot(bx, bz)
       const boxes = activeBoxes()
       const allowed = Math.max(0.25, rayDist(eye.x, eye.z, bx / hl, bz / hl, hl, boxes, 0.2) - 0.05)
-      const k2 = allowed / hl
+      // pull in at once when a wall is behind, ease back out when it clears
+      const cs = st.current
+      cs.dist = allowed < cs.dist ? allowed : cs.dist + (allowed - cs.dist) * (1 - Math.exp(-dt * 3.5))
+      const k2 = cs.dist / hl
       bx *= k2
       bz *= k2
       camPos.set(eye.x + bx, THREE.MathUtils.clamp(eye.y + by * k2, 0.35, ceiling - 0.2), eye.z + bz)
+      if (!set.reducedMotion) {
+        // weight in the steps, carried by the camera
+        cs.sway += dt * (running ? 11.5 : 7)
+        const w = Math.min(1, rt.speed / 2) * (running ? 0.022 : 0.01)
+        camPos.y += Math.sin(cs.sway) * w
+        camPos.x += Math.cos(cs.sway * 0.5) * w * rx
+        camPos.z += Math.cos(cs.sway * 0.5) * w * rz
+      }
     }
     if (rt.shake > 0 && !set.reducedMotion) {
       camPos.x += (Math.random() - 0.5) * rt.shake * 0.15
       camPos.y += (Math.random() - 0.5) * rt.shake * 0.15
       rt.shake = Math.max(0, rt.shake - dt * 1.5)
     }
-    const smooth = fp ? 1 : Math.min(1, dt * 14)
+    const smooth = fp ? 1 : 1 - Math.exp(-dt * 14)
+    const pc = camera as THREE.PerspectiveCamera
+    const fov = 62 + (set.reducedMotion ? 0 : (running ? 7 : 0) + (chasing ? 3 : 0))
+    if (Math.abs(pc.fov - fov) > 0.02) {
+      pc.fov += (fov - pc.fov) * (1 - Math.exp(-dt * 4))
+      pc.updateProjectionMatrix()
+    }
     camera.position.lerp(camPos, smooth)
     const look = fp ? camPos.clone().add(f) : tmp.hand.set(eye.x + f.x * 6 + Math.cos(rt.camYaw) * 0.42, eye.y + f.y * 6, eye.z + f.z * 6 - Math.sin(rt.camYaw) * 0.42)
     if (!rt.introCam) camera.lookAt(look)
@@ -570,6 +607,10 @@ export function Player() {
     let fl = rt.flashFlicker > 0 ? (Math.random() < 0.5 ? 0.05 : 1) : 1
     rt.flashFlicker = Math.max(0, rt.flashFlicker - dt)
     spot.current.intensity = on ? 38 * fl : 0
+    beam.current.visible = on && shadows
+    beam.current.position.copy(tmp.hand)
+    beam.current.lookAt(spotTarget.position)
+    beamMat.uniforms.k.value = 0.085 * fl
 
     // the flashlight held in front of the camera, bottom right
     const torch = body.current
@@ -604,6 +645,7 @@ export function Player() {
         </group>
       </group>
       <primitive object={spotTarget} />
+      <mesh ref={beam} geometry={beamGeo} material={beamMat} frustumCulled={false} renderOrder={5} />
       <spotLight ref={spot} target={spotTarget} color="#fff1d6" intensity={0} angle={0.42} penumbra={0.55} distance={18} decay={1.6} castShadow={shadows} shadow-mapSize={[1024, 1024]} shadow-bias={-0.0005} shadow-camera-near={0.3} />
     </>
   )

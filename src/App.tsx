@@ -12,13 +12,14 @@ import { audio } from './game/audio'
 import { rt } from './game/runtime'
 
 // The 3D game is code-split so the intro and Professional Mode load instantly.
-const Game = lazy(() => import('./game/Game'))
+const loadGame = () => import('./game/Game')
+const Game = lazy(loadGame)
 
 function Loader() {
   const loaded = useGame((s) => s.loaded)
   const [p, setP] = useState(0)
   useEffect(() => {
-    const id = setInterval(() => setP((x) => Math.min(95, x + (100 - x) * 0.12)), 120)
+    const id = setInterval(() => setP((x) => Math.max(x, Math.min(99, 4 + rt.load * 95))), 120)
     return () => clearInterval(id)
   }, [])
   if (loaded) return null
@@ -66,6 +67,8 @@ export default function App() {
 
   useEffect(() => {
     document.body.classList.toggle('pro-body', phase === 'pro')
+    // fetch the mansion while the opening plays
+    if (phase === 'intro') loadGame().catch(() => {})
   }, [phase])
 
   return (

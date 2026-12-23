@@ -11,18 +11,32 @@ import { MansionArt } from './MansionArt'
 type Drop = { x: number; y: number; vy: number; r: number; slide: boolean; stopAt: number; life: number }
 type Puff = { x: number; y: number; r: number; vx: number; vy: number; a: number; grow: number }
 
+/** one soft, lumpy smoke puff, dithered so that many thin layers never show bands or grid lines */
 function makeCloud(): HTMLCanvasElement {
+  const n = 256
   const c = document.createElement('canvas')
-  c.width = c.height = 256
+  c.width = c.height = n
   const ctx = c.getContext('2d')!
-  for (let i = 0; i < 26; i++) {
-    const x = 128 + (Math.random() - 0.5) * 120, y = 128 + (Math.random() - 0.5) * 120, r = 30 + Math.random() * 60
-    const g = ctx.createRadialGradient(x, y, 0, x, y, r)
-    g.addColorStop(0, 'rgba(95,92,100,0.10)')
-    g.addColorStop(1, 'rgba(95,92,100,0)')
-    ctx.fillStyle = g
-    ctx.fillRect(0, 0, 256, 256)
+  const img = ctx.createImageData(n, n)
+  const g = Array.from({ length: 33 * 33 }, () => Math.random())
+  const noise = (x: number, y: number) => {
+    const X = Math.floor(x), Y = Math.floor(y), u = x - X, v = y - Y
+    const a = u * u * (3 - 2 * u), b = v * v * (3 - 2 * v)
+    const at = (i: number, j: number) => g[(j % 33) * 33 + (i % 33)]
+    return (at(X, Y) * (1 - a) + at(X + 1, Y) * a) * (1 - b) + (at(X, Y + 1) * (1 - a) + at(X + 1, Y + 1) * a) * b
   }
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      const d = Math.hypot(x - n / 2, y - n / 2) / (n / 2)
+      const f = noise(x / 42, y / 42) * 0.55 + noise(x / 19 + 9, y / 19) * 0.3 + noise(x / 8 + 3, y / 8) * 0.15
+      const a = Math.max(0, 1 - d) ** 1.5 * Math.max(0, f * 1.9 - 0.42)
+      const k = (y * n + x) * 4
+      img.data[k] = 108
+      img.data[k + 1] = 112
+      img.data[k + 2] = 126
+      img.data[k + 3] = Math.max(0, a * 105 + Math.random() - 0.5)
+    }
+  ctx.putImageData(img, 0, 0)
   return c
 }
 

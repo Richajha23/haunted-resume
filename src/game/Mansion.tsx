@@ -1,9 +1,15 @@
 import * as THREE from 'three'
-import { useEffect, useMemo, useRef } from 'react'
+import { Suspense, useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { wallBoxes, roomDefs, corridor, CORRIDOR_H, Rect } from './layout'
 import { rt, bus } from './runtime'
-import { wallpaperTex, floorTex, ceilingTex, rugTex, webTex, portraitTex, worldBox } from './textures'
+import { rugTex, webTex, worldBox } from './textures'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { pbr } from './pbr'
+import { Prop } from './Props'
+import { VLight } from './lights'
+import { StormWindow, paintingTex } from './Decor'
+import { Garden } from './Garden'
 import { audio } from './audio'
 import { useGame } from '../state/store'
 
@@ -14,37 +20,46 @@ function plane(w: number, h: number, tile = 2) {
   return g
 }
 
-function regionTint(cx: number, cz: number) {
-  // lab + basement get cold concrete, everything else old wallpaper
-  if (cx > 2.2 && cz < -2 && cz > -18) return 'lab'
+function region(cx: number, cz: number) {
+  // laboratory + basement: bare concrete. Final hall: broken plaster. Everything else: rotting wallpaper
+  if (cx > 2.2 && cz < -2 && cz > -18) return 'concrete'
+  if (cz < -38.2) return 'plaster'
   return 'paper'
 }
 
+/** walls, skirting and panelling are merged into one mesh per material, so the whole shell costs a few draw calls */
 function Walls() {
-  const paper = useMemo(() => new THREE.MeshStandardMaterial({ map: wallpaperTex(), roughness: 0.92 }), [])
-  const concrete = useMemo(() => new THREE.MeshStandardMaterial({ map: wallpaperTex('#1e2223'), roughness: 0.95 }), [])
-  const trim = useMemo(() => new THREE.MeshStandardMaterial({ color: '#160e09', roughness: 0.7 }), [])
-  const items = useMemo(
-    () =>
-      wallBoxes.map((b) => {
-        const w = b.maxX - b.minX, d = b.maxZ - b.minZ
-        const y0 = b.y0 ?? 0, y1 = b.y1 ?? 3
-        const cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2
-        return { geo: worldBox(w, y1 - y0, d), pos: [cx, (y0 + y1) / 2, cz] as [number, number, number], lab: regionTint(cx, cz) === 'lab', w, d, y0 }
-      }),
-    [],
-  )
+  const parts = useMemo(() => {
+    const geo: Record<string, THREE.BufferGeometry[]> = { paper: [], concrete: [], plaster: [], wood: [] }
+    const put = (k: string, w: number, h: number, d: number, x: number, y: number, z: number) => geo[k].push(worldBox(w, h, d).translate(x, y, z))
+    for (const b of wallBoxes) {
+      const w = b.maxX - b.minX, d = b.maxZ - b.minZ
+      const y0 = b.y0 ?? 0, y1 = b.y1 ?? 3
+      const cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2
+      const kind = region(cx, cz)
+      put(kind, w, y1 - y0, d, cx, (y0 + y1) / 2, cz)
+      if (y0 !== 0) continue
+      // thin side grows outwards only, so panelling never pokes into door openings
+      const gx = w < d ? 1 : 0, gz = 1 - gx
+      put('wood', w + 0.06 * gx, 0.2, d + 0.06 * gz, cx, 0.1, cz)
+      if (kind === 'paper') {
+        put('wood', w + 0.03 * gx, 0.78, d + 0.03 * gz, cx, 0.56, cz)
+        put('wood', w + 0.08 * gx, 0.06, d + 0.08 * gz, cx, 0.98, cz)
+      }
+      put('wood', w + 0.1 * gx, 0.12, d + 0.1 * gz, cx, y1 - 0.06, cz)
+    }
+    return Object.entries(geo).map(([k, g]) => [k, mergeGeometries(g)!] as const)
+  }, [])
+  const mats: Record<string, THREE.Material> = {
+    paper: pbr('decrepit_wallpaper', { color: '#c9b8aa' }),
+    concrete: pbr('concrete_wall_006', { color: '#8b908f' }),
+    plaster: pbr('damaged_plaster', { color: '#9b938a' }),
+    wood: pbr('dark_wooden_planks', { color: '#6b5242', normal: 0.6 }),
+  }
   return (
     <group>
-      {items.map((it, i) => (
-        <group key={i}>
-          <mesh geometry={it.geo} position={it.pos} material={it.lab ? concrete : paper} receiveShadow castShadow />
-          {it.y0 === 0 && (
-            <mesh position={[it.pos[0], 0.09, it.pos[2]]} material={trim}>
-              <boxGeometry args={[it.w + 0.04, 0.18, it.d + 0.04]} />
-            </mesh>
-          )}
-        </group>
+      {parts.map(([k, g]) => (
+        <mesh key={k} geometry={g} material={mats[k]} receiveShadow castShadow={k !== 'wood'} />
       ))}
     </group>
   )
@@ -63,9 +78,9 @@ function FloorAndCeiling({ r, h, floorMat, ceilMat }: { r: Rect; h: number; floo
 }
 
 function Floors() {
-  const floorMat = useMemo(() => new THREE.MeshStandardMaterial({ map: floorTex(), roughness: 0.75 }), [])
-  const labFloor = useMemo(() => new THREE.MeshStandardMaterial({ color: '#2a2b2b', roughness: 0.6, metalness: 0.2 }), [])
-  const ceilMat = useMemo(() => new THREE.MeshStandardMaterial({ map: ceilingTex(), roughness: 1 }), [])
+  const floorMat = pbr('dark_wooden_planks', { color: '#b39a88', roughness: 0.8 })
+  const labFloor = pbr('dirty_tiles', { color: '#8d9490', roughness: 0.75 })
+  const ceilMat = pbr('damaged_plaster', { color: '#5d5650' })
   return (
     <group>
       <FloorAndCeiling r={corridor} h={CORRIDOR_H} floorMat={floorMat} ceilMat={ceilMat} />
@@ -73,7 +88,7 @@ function Floors() {
         <FloorAndCeiling key={rd.id} r={rd.rect} h={rd.h} floorMat={rd.id === 2 || rd.id === 4 ? labFloor : floorMat} ceilMat={ceilMat} />
       ))}
       {/* thresholds under doors so there is no gap */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.002, -16]} receiveShadow>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.012, -16]} receiveShadow>
         <planeGeometry args={[1.5, 34]} />
         <meshStandardMaterial map={rugTex()} roughness={1} />
       </mesh>
@@ -81,21 +96,8 @@ function Floors() {
   )
 }
 
-// ---- lights that flicker ----
-type Fl = { light: THREE.PointLight; base: number; seed: number; mat?: THREE.MeshStandardMaterial }
-const flickerList: Fl[] = []
-export function registerFlicker(f: Fl) {
-  flickerList.push(f)
-  return () => {
-    const i = flickerList.indexOf(f)
-    if (i >= 0) flickerList.splice(i, 1)
-  }
-}
-
 function Sconce({ pos, side }: { pos: [number, number, number]; side: 1 | -1 }) {
-  const light = useRef<THREE.PointLight>(null!)
   const bulb = useRef<THREE.MeshStandardMaterial>(null!)
-  useEffect(() => registerFlicker({ light: light.current, base: 5, seed: Math.random() * 100, mat: bulb.current }), [])
   return (
     <group position={pos}>
       <mesh position={[side * -0.05, 0, 0]}>
@@ -106,27 +108,22 @@ function Sconce({ pos, side }: { pos: [number, number, number]; side: 1 | -1 }) 
         <cylinderGeometry args={[0.025, 0.03, 0.12, 8]} />
         <meshStandardMaterial ref={bulb} color="#ffd9a0" emissive="#ffb36b" emissiveIntensity={2} />
       </mesh>
-      <pointLight ref={light} position={[side * -0.3, 0.2, 0]} color="#ff9e57" intensity={5} distance={9} decay={2} />
+      <VLight pos={[side * -0.3, 0.2, 0]} color="#ff9e57" intensity={6} distance={9} flicker bulb={bulb} />
     </group>
   )
 }
 
 function Chandelier({ pos, light = true }: { pos: [number, number, number]; light?: boolean }) {
   const g = useRef<THREE.Group>(null!)
-  const pl = useRef<THREE.PointLight>(null!)
   const swing = useRef({ amp: 0.015, t: Math.random() * 10 })
-  const brass = useMemo(() => new THREE.MeshStandardMaterial({ color: '#4a3a22', metalness: 0.85, roughness: 0.45 }), [])
-  const flame = useMemo(() => new THREE.MeshStandardMaterial({ color: '#ffcf8a', emissive: '#ff9a3c', emissiveIntensity: 3 }), [])
   const web = useMemo(() => new THREE.MeshBasicMaterial({ map: webTex(), transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false }), [])
   useEffect(() => {
     const off = bus.on('chandelier', () => {
       swing.current.amp = 0.22
       audio.creak({ x: pos[0], y: pos[1], z: pos[2] }, 0.4, 2.2)
     })
-    const un = light && pl.current ? registerFlicker({ light: pl.current, base: 7, seed: Math.random() * 100 }) : () => {}
     return () => {
       off()
-      un()
     }
   }, [])
   useFrame((_, dt) => {
@@ -136,40 +133,18 @@ function Chandelier({ pos, light = true }: { pos: [number, number, number]; ligh
     g.current.rotation.z = Math.sin(s.t * 1.6) * s.amp
     g.current.rotation.x = Math.cos(s.t * 1.3) * s.amp * 0.5
   })
-  const arms = 6
   return (
     <group position={pos}>
       <group ref={g}>
-        <mesh material={brass} position={[0, -0.4, 0]}>
-          <cylinderGeometry args={[0.012, 0.012, 0.8, 6]} />
+        <mesh position={[0, -0.25, 0]}>
+          <cylinderGeometry args={[0.012, 0.012, 0.5, 6]} />
+          <meshStandardMaterial color="#3a2f22" metalness={0.8} roughness={0.5} />
         </mesh>
-        <mesh material={brass} position={[0, -0.85, 0]} rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[0.45, 0.025, 8, 28]} />
-        </mesh>
-        <mesh material={brass} position={[0, -0.95, 0]}>
-          <sphereGeometry args={[0.09, 12, 10]} />
-        </mesh>
-        {Array.from({ length: arms }).map((_, i) => {
-          const a = (i / arms) * Math.PI * 2
-          const x = Math.cos(a) * 0.45, z = Math.sin(a) * 0.45
-          return (
-            <group key={i} position={[x, -0.85, z]}>
-              <mesh position={[0, 0.07, 0]}>
-                <cylinderGeometry args={[0.018, 0.018, 0.14, 6]} />
-                <meshStandardMaterial color="#d8cfc4" roughness={0.9} />
-              </mesh>
-              {i % 2 === 0 && (
-                <mesh material={flame} position={[0, 0.17, 0]}>
-                  <coneGeometry args={[0.014, 0.05, 6]} />
-                </mesh>
-              )}
-            </group>
-          )
-        })}
-        <mesh material={web} position={[0.2, -0.75, 0]} rotation={[0, 0.4, Math.PI]}>
+        <Prop name="Chandelier_01" pos={[0, -0.42, 0]} scale={1.35} />
+        <mesh material={web} position={[0.2, -0.45, 0]} rotation={[0, 0.4, Math.PI]}>
           <planeGeometry args={[0.5, 0.6]} />
         </mesh>
-        {light && <pointLight ref={pl} position={[0, -0.75, 0]} color="#ffae63" intensity={7} distance={10} decay={2} />}
+        {light && <VLight pos={[0, -1.0, 0]} color="#ffae63" intensity={9} distance={11} flicker />}
       </group>
     </group>
   )
@@ -177,8 +152,8 @@ function Chandelier({ pos, light = true }: { pos: [number, number, number]; ligh
 
 function Portrait({ pos, rotY, seed, haunted = false }: { pos: [number, number, number]; rotY: number; seed: number; haunted?: boolean }) {
   const mat = useRef<THREE.MeshStandardMaterial>(null!)
-  const calm = useMemo(() => portraitTex(seed, 'calm'), [seed])
-  const scream = useMemo(() => portraitTex(seed, 'scream'), [seed])
+  const calm = useMemo(() => paintingTex(String(seed)), [seed])
+  const scream = useMemo(() => paintingTex(seed + 's'), [seed])
   useEffect(() => {
     if (!haunted) return
     return bus.on('portrait', () => {
@@ -193,52 +168,11 @@ function Portrait({ pos, rotY, seed, haunted = false }: { pos: [number, number, 
   }, [])
   return (
     <group position={pos} rotation={[0, rotY, 0]}>
-      <mesh position={[0, 0, -0.02]}>
-        <boxGeometry args={[0.86, 1.06, 0.06]} />
-        <meshStandardMaterial color="#3a2a14" metalness={0.7} roughness={0.5} />
+      <Prop name="hanging_picture_frame_01" scale={[1.45, 1.38, 2]} tint="#c9a96a" shadow={false} />
+      <mesh position={[0, 0, 0.034]}>
+        <planeGeometry args={[0.7, 0.98]} />
+        <meshStandardMaterial ref={mat} map={calm} roughness={0.45} />
       </mesh>
-      <mesh position={[0, 0, 0.015]}>
-        <planeGeometry args={[0.7, 0.9]} />
-        <meshStandardMaterial ref={mat} map={calm} roughness={0.8} />
-      </mesh>
-    </group>
-  )
-}
-
-function Window({ pos, rotY, w = 1.1, h = 1.8 }: { pos: [number, number, number]; rotY: number; w?: number; h?: number }) {
-  const pane = useRef<THREE.MeshBasicMaterial>(null!)
-  const frame = useMemo(() => new THREE.MeshStandardMaterial({ color: '#120b07', roughness: 0.8 }), [])
-  useFrame(() => {
-    const l = rt.lightning
-    pane.current.color.setRGB(0.07 + l * 0.8, 0.09 + l * 0.85, 0.14 + l * 0.9)
-  })
-  return (
-    <group position={pos} rotation={[0, rotY, 0]}>
-      <mesh>
-        <planeGeometry args={[w, h]} />
-        <meshBasicMaterial ref={pane} color="#14192a" toneMapped={false} />
-      </mesh>
-      {/* broken shard */}
-      <mesh position={[w * 0.18, h * 0.22, 0.003]} rotation={[0, 0, 0.6]}>
-        <circleGeometry args={[0.16, 3]} />
-        <meshBasicMaterial color="#020203" />
-      </mesh>
-      <mesh material={frame} position={[0, 0, 0.02]}>
-        <boxGeometry args={[0.05, h, 0.05]} />
-      </mesh>
-      <mesh material={frame} position={[0, h * 0.12, 0.02]}>
-        <boxGeometry args={[w, 0.05, 0.05]} />
-      </mesh>
-      {[-1, 1].map((s) => (
-        <mesh key={s} material={frame} position={[(s * w) / 2, 0, 0.03]}>
-          <boxGeometry args={[0.1, h + 0.1, 0.08]} />
-        </mesh>
-      ))}
-      {[-1, 1].map((s) => (
-        <mesh key={'h' + s} material={frame} position={[0, (s * h) / 2, 0.03]}>
-          <boxGeometry args={[w + 0.1, 0.1, 0.08]} />
-        </mesh>
-      ))}
     </group>
   )
 }
@@ -260,14 +194,14 @@ function Curtain({ pos, rotY, w = 0.7, h = 2.2, phase = 0 }: { pos: [number, num
   })
   return (
     <mesh geometry={geo} position={pos} rotation={[0, rotY, 0]}>
-      <meshStandardMaterial color="#3b0b10" roughness={0.95} side={THREE.DoubleSide} transparent opacity={0.92} />
+      <meshStandardMaterial color="#4a1015" roughness={0.95} side={THREE.DoubleSide} />
     </mesh>
   )
 }
 
 function Staircase() {
-  const wood = useMemo(() => new THREE.MeshStandardMaterial({ map: floorTex(), color: '#7a6a5a', roughness: 0.8 }), [])
-  const dark = useMemo(() => new THREE.MeshStandardMaterial({ color: '#140c08', roughness: 0.7 }), [])
+  const wood = pbr('dark_wooden_planks', { color: '#8d7462' })
+  const dark = pbr('dark_wooden_planks', { color: '#4a382d', normal: 0.4 })
   const steps = 12
   const z0 = -27, z1 = -36.5
   const depth = (z0 - z1) / steps
@@ -322,37 +256,25 @@ function SideTableAndChair() {
     chair.current.position.x += (-1.35 + target.current - chair.current.position.x) * Math.min(1, dt * 4)
     chair.current.rotation.y += (0.3 + target.current - chair.current.rotation.y) * Math.min(1, dt * 4)
   })
-  const wood = useMemo(() => new THREE.MeshStandardMaterial({ color: '#2b1a10', roughness: 0.7 }), [])
-  const velvet = useMemo(() => new THREE.MeshStandardMaterial({ color: '#4a1a22', roughness: 1 }), [])
   return (
     <group>
-      <group position={[-1.7, 0, -10]}>
-        <mesh material={wood} position={[0, 0.78, 0]}>
-          <boxGeometry args={[0.5, 0.05, 1.2]} />
-        </mesh>
-        {[[-0.2, -0.5], [-0.2, 0.5], [0.2, -0.5], [0.2, 0.5]].map(([x, z], i) => (
-          <mesh key={i} material={wood} position={[x, 0.39, z]}>
-            <boxGeometry args={[0.04, 0.78, 0.04]} />
-          </mesh>
-        ))}
-        <mesh position={[0, 0.9, 0.3]}>
-          <cylinderGeometry args={[0.03, 0.03, 0.2, 8]} />
-          <meshStandardMaterial color="#d8cfc4" />
-        </mesh>
-      </group>
+      <Prop name="side_table_01" pos={[-1.62, 0, -10]} rot={[0, Math.PI / 2, 0]} scale={1.25} />
+      <Prop name="marble_bust_01" pos={[-1.62, 0.69, -10]} rot={[0, Math.PI / 2, 0]} scale={0.95} tint="#b9b2a6" />
       <group ref={chair} position={[-1.35, 0, -11.1]}>
-        <mesh material={velvet} position={[0, 0.48, 0]}>
-          <boxGeometry args={[0.5, 0.08, 0.5]} />
-        </mesh>
-        <mesh material={velvet} position={[-0.22, 0.95, 0]}>
-          <boxGeometry args={[0.06, 0.9, 0.48]} />
-        </mesh>
-        {[[-0.2, -0.2], [-0.2, 0.2], [0.2, -0.2], [0.2, 0.2]].map(([x, z], i) => (
-          <mesh key={i} material={wood} position={[x, 0.22, z]}>
-            <boxGeometry args={[0.04, 0.45, 0.04]} />
-          </mesh>
-        ))}
+        <Prop name="ArmChair_01" rot={[0, Math.PI / 2, 0]} scale={0.95} tint="#a89a90" />
       </group>
+    </group>
+  )
+}
+
+/** the rest of the hall: things a family left behind */
+function HallFurniture() {
+  return (
+    <group>
+      <Prop name="vintage_grandfather_clock_01" pos={[-1.55, 0, -16.3]} rot={[0, Math.PI / 2, 0]} scale={0.95} />
+      <Prop name="GothicCommode_01" pos={[1.58, 0, -10]} rot={[0, -Math.PI / 2, 0]} scale={0.95} tint="#b5a698" />
+      <Prop name="wheelchair_01" pos={[-1.25, 0, -25.6]} rot={[0, 1.1, 0]} scale={0.95} />
+      <Prop name="Rockingchair_01" pos={[1.3, 0, -18.4]} rot={[0, -1.2, 0]} />
     </group>
   )
 }
@@ -377,8 +299,6 @@ function StartFlashlight() {
 }
 
 function Outside() {
-  const ground = useMemo(() => new THREE.MeshStandardMaterial({ color: '#0d1210', roughness: 1 }), [])
-  const tree = useMemo(() => new THREE.MeshBasicMaterial({ color: '#020304' }), [])
   const exitLight = useRef<THREE.SpotLight>(null!)
   const target = useMemo(() => {
     const o = new THREE.Object3D()
@@ -391,31 +311,8 @@ function Outside() {
   })
   return (
     <group>
-      <mesh material={ground} rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.01, -75]}>
-        <planeGeometry args={[80, 50]} />
-      </mesh>
-      <mesh position={[6, 22, -120]}>
-        <sphereGeometry args={[4, 24, 16]} />
-        <meshBasicMaterial color="#dfe7f2" toneMapped={false} />
-      </mesh>
-      {Array.from({ length: 14 }).map((_, i) => {
-        const x = (i % 2 ? 1 : -1) * (4 + ((i * 37) % 13)), z = -58 - ((i * 53) % 30)
-        return (
-          <group key={i} position={[x, 0, z]}>
-            <mesh material={tree} position={[0, 3, 0]}>
-              <cylinderGeometry args={[0.1, 0.25, 6, 6]} />
-            </mesh>
-            <mesh material={tree} position={[0.6, 4.5, 0]} rotation={[0, 0, -0.8]}>
-              <cylinderGeometry args={[0.03, 0.08, 2.5, 5]} />
-            </mesh>
-            <mesh material={tree} position={[-0.5, 3.8, 0]} rotation={[0, 0, 0.9]}>
-              <cylinderGeometry args={[0.03, 0.08, 2, 5]} />
-            </mesh>
-          </group>
-        )
-      })}
       <primitive object={target} />
-      <spotLight ref={exitLight} position={[0, 4, -53]} target={target} color="#9bafc9" intensity={4} angle={0.6} penumbra={0.8} distance={20} decay={1.5} />
+      <spotLight ref={exitLight} position={[0, 4, -53]} target={target} color="#9bafc9" intensity={0} angle={0.6} penumbra={0.8} distance={20} decay={1.5} />
       {/* moonlight leaking under the exit door */}
       <mesh position={[0, 0.02, -49.8]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[2.1, 0.25]} />
@@ -426,14 +323,30 @@ function Outside() {
 }
 
 function FinalHall() {
-  const pillar = useMemo(() => new THREE.MeshStandardMaterial({ color: '#1a1512', roughness: 0.8 }), [])
+  const pillar = pbr('damaged_plaster', { color: '#8d857a' })
+  const geo = useMemo(() => {
+    // fluted stone column with a moulded base and capital
+    const H = CORRIDOR_H
+    const parts = [worldBox(0.62, 0.22, 0.62).translate(0, 0.11, 0), worldBox(0.62, 0.2, 0.62).translate(0, H - 0.1, 0)]
+    const lathe = new THREE.LatheGeometry([[0.29, 0.22], [0.3, 0.27], [0.27, 0.32], [0.24, 0.36], [0.235, 0.42], [0.21, H - 0.5], [0.23, H - 0.46], [0.22, H - 0.42], [0.27, H - 0.32], [0.3, H - 0.2]].map(([a, b]) => new THREE.Vector2(a, b)), 48)
+    const p = lathe.attributes.position as THREE.BufferAttribute
+    for (let i = 0; i < p.count; i++) {
+      const y = p.getY(i)
+      if (y < 0.41 || y > H - 0.49) continue
+      const a = Math.atan2(p.getZ(i), p.getX(i)), k = 1 - 0.05 * Math.abs(Math.sin(a * 8))
+      p.setX(i, p.getX(i) * k)
+      p.setZ(i, p.getZ(i) * k)
+    }
+    lathe.computeVertexNormals()
+    const uv = lathe.attributes.uv as THREE.BufferAttribute
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i), uv.getY(i) * 2)
+    return mergeGeometries([...parts, lathe])!
+  }, [])
   return (
     <group>
       {[-40.5, -43.5, -46.5].map((z) =>
         [-3.3, 3.3].map((x) => (
-          <mesh key={x + ':' + z} material={pillar} position={[x, CORRIDOR_H / 2, z]} castShadow>
-            <boxGeometry args={[0.5, CORRIDOR_H, 0.5]} />
-          </mesh>
+          <mesh key={x + ':' + z} geometry={geo} material={pillar} position={[x, 0, z]} castShadow receiveShadow />
         )),
       )}
       <Chandelier pos={[0, CORRIDOR_H, -44]} light={false} />
@@ -471,7 +384,7 @@ function Lightning() {
       }
     }
     rt.lightning *= Math.pow(0.0005, dt)
-    hemi.current.intensity = (0.55 + rt.lightning * 3) * brightness
+    hemi.current.intensity = (0.85 + rt.lightning * 3) * brightness
     moon.current.intensity = 6 + rt.lightning * 120
   })
   return (
@@ -483,23 +396,6 @@ function Lightning() {
   )
 }
 
-function FlickerDriver() {
-  useFrame((state) => {
-    const t = state.clock.elapsedTime
-    const hard = rt.lightsFlicker
-    for (const f of flickerList) {
-      let k = 0.85 + Math.sin(t * 7 + f.seed) * 0.05 + Math.sin(t * 13.3 + f.seed * 2) * 0.05
-      // rare brownouts
-      if (Math.sin(t * 0.37 + f.seed) > 0.985) k *= Math.random() * 0.5
-      if (hard > 0) k *= Math.random() < 0.35 * hard ? 0.02 : 1 - hard * 0.5 * Math.random()
-      f.light.intensity = f.base * k
-      if (f.mat) f.mat.emissiveIntensity = 2 * k
-    }
-    rt.lightsFlicker = Math.max(0, rt.lightsFlicker - 0.004)
-  })
-  return null
-}
-
 export function Mansion() {
   const graphics = useGame((s) => s.settings.graphics)
   const lowFx = graphics === 'low'
@@ -508,7 +404,6 @@ export function Mansion() {
       <Walls />
       <Floors />
       <Lightning />
-      <FlickerDriver />
       {/* corridor lighting */}
       <Sconce pos={[-1.87, 2.2, -2.6]} side={-1} />
       <Sconce pos={[1.87, 2.2, -10]} side={1} />
@@ -524,18 +419,19 @@ export function Mansion() {
       <Portrait pos={[1.87, 1.9, -18]} rotY={-Math.PI / 2} seed={21} />
       <Portrait pos={[-1.87, 1.9, -26]} rotY={Math.PI / 2} seed={27} />
       {/* exterior windows with moonlight */}
-      <Window pos={[1.88, 2.6, -29.5]} rotY={-Math.PI / 2} />
-      <Window pos={[1.88, 2.9, -34.5]} rotY={-Math.PI / 2} />
+      <StormWindow pos={[1.88, 2.6, -29.5]} rotY={-Math.PI / 2} />
+      <StormWindow pos={[1.88, 2.9, -34.5]} rotY={-Math.PI / 2} />
       <Curtain pos={[1.84, 2.6, -28.7]} rotY={-Math.PI / 2} w={0.5} h={2.3} />
       <Curtain pos={[1.84, 2.6, -30.3]} rotY={-Math.PI / 2} w={0.5} h={2.3} phase={2} />
-      <Window pos={[-8.88, 2, -6]} rotY={Math.PI / 2} />
-      <Window pos={[8.88, 2, -22]} rotY={-Math.PI / 2} />
-      <Window pos={[-8.88, 2, -22]} rotY={Math.PI / 2} />
-      <Window pos={[-3.88, 2.2, -44]} rotY={Math.PI / 2} />
-      <Window pos={[3.88, 2.2, -44]} rotY={-Math.PI / 2} />
+      <StormWindow pos={[-8.88, 2, -6]} rotY={Math.PI / 2} />
+      <StormWindow pos={[8.88, 2, -22]} rotY={-Math.PI / 2} />
+      <StormWindow pos={[-8.88, 2, -22]} rotY={Math.PI / 2} />
+      <StormWindow pos={[-3.88, 2.2, -44]} rotY={Math.PI / 2} />
+      <StormWindow pos={[3.88, 2.2, -44]} rotY={-Math.PI / 2} />
       <Curtain pos={[-3.84, 2.2, -43.3]} rotY={Math.PI / 2} w={0.5} h={2.4} phase={1} />
       <Staircase />
       <SideTableAndChair />
+      <HallFurniture />
       <StartFlashlight />
       {/* cobwebs in corridor corners */}
       <Cobweb pos={[-1.6, 3.9, 1.6]} rot={[0, Math.PI / 4, 0]} />
@@ -546,6 +442,9 @@ export function Mansion() {
       <Cobweb pos={[-8.6, 3.3, -33.6]} rot={[0, Math.PI / 4, 0]} size={1.2} />
       <FinalHall />
       <Outside />
+      <Suspense fallback={null}>
+        <Garden />
+      </Suspense>
     </group>
   )
 }

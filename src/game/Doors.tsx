@@ -4,17 +4,18 @@ import { useFrame } from '@react-three/fiber'
 import { doors, DoorDef } from './layout'
 import { rt } from './runtime'
 import { useGame } from '../state/store'
-import { doorTex } from './textures'
+import { carvedDoor, plaqueTex } from './Decor'
+import { pbr } from './pbr'
 import { rooms } from '../data/resume'
 
 function Door({ d }: { d: DoorDef }) {
   const hinge = useRef<THREE.Group>(null!)
   const plaque = useRef<THREE.MeshStandardMaterial>(null!)
-  const tex = useMemo(() => doorTex(d.exit ? '#2a1a10' : d.id === 'entrance' ? '#24160e' : '#3b2416'), [d])
-  const wood = useMemo(() => new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8 }), [tex])
+  const wood = pbr('dark_wooden_planks', { color: d.width > 2 ? '#6d5340' : '#8a6a52', normal: 0.8, roughness: 0.85 })
   const brass = useMemo(() => new THREE.MeshStandardMaterial({ color: '#8a6a3a', metalness: 0.9, roughness: 0.35 }), [])
   const room = rooms.find((r) => r.id === d.room)
   const thick = 0.08
+  const brassPlate = useMemo(() => (room ? plaqueTex(room.code, room.name) : null), [room])
 
   useFrame((_, dt) => {
     const open = !!useGame.getState().doors[d.id]
@@ -38,7 +39,7 @@ function Door({ d }: { d: DoorDef }) {
     <group position={[d.hinge[0], 0, d.hinge[1]]}>
       <group ref={hinge}>
         <mesh material={wood} position={[d.width / 2, d.height / 2, 0]} castShadow receiveShadow userData={{ interact }}>
-          <boxGeometry args={[d.width - 0.02, d.height - 0.02, thick]} />
+          <primitive object={carvedDoor(d.width - 0.02, d.height - 0.02, thick)} attach="geometry" />
         </mesh>
         {[-1, 1].map((s) => (
           <group key={s} position={[d.width - 0.16, d.height * 0.45, (s * thick) / 2 + s * 0.03]}>
@@ -51,15 +52,15 @@ function Door({ d }: { d: DoorDef }) {
           </group>
         ))}
         {room && !d.exit && (
-          <mesh position={[d.width / 2, d.height * 0.78, -thick / 2 - 0.006]} rotation={[0, Math.PI, 0]}>
-            <planeGeometry args={[0.36, 0.14]} />
-            <meshStandardMaterial ref={plaque} color="#2a1608" emissive={room.theme} emissiveIntensity={0.3} />
+          <mesh position={[d.width / 2, d.height * 0.655, -thick / 2 - 0.008]} rotation={[0, Math.PI, 0]}>
+            <planeGeometry args={[0.52, 0.173]} />
+            <meshStandardMaterial ref={plaque} map={brassPlate} emissiveMap={brassPlate} metalness={0.45} roughness={0.42} emissive={room.theme} emissiveIntensity={0.3} />
           </mesh>
         )}
         {room && !d.exit && (
-          <mesh position={[d.width / 2, d.height * 0.78, thick / 2 + 0.006]}>
-            <planeGeometry args={[0.36, 0.14]} />
-            <meshStandardMaterial color="#2a1608" emissive={room.theme} emissiveIntensity={0.3} />
+          <mesh position={[d.width / 2, d.height * 0.655, thick / 2 + 0.008]}>
+            <planeGeometry args={[0.52, 0.173]} />
+            <meshStandardMaterial map={brassPlate} emissiveMap={brassPlate} metalness={0.45} roughness={0.42} emissive={room.theme} emissiveIntensity={0.3} />
           </mesh>
         )}
       </group>
@@ -70,7 +71,7 @@ function Door({ d }: { d: DoorDef }) {
 }
 
 function DoorFrame({ d }: { d: DoorDef }) {
-  const m = useMemo(() => new THREE.MeshStandardMaterial({ color: '#1c120c', roughness: 0.7 }), [])
+  const m = pbr('dark_wooden_planks', { color: '#4f3c30', normal: 0.6 })
   // frame is built in hinge space with rotation = closed angle so it lines the opening
   const w = d.width
   return (

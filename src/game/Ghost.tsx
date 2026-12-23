@@ -7,8 +7,8 @@ import { audio } from './audio'
 import { useGame } from '../state/store'
 import { softDot } from './textures'
 import { Suspense } from 'react'
-import { useGLTF, useAnimations } from '@react-three/drei'
-import { Boundary, useGlbAvailable } from './Avatar'
+import { Boundary } from './Avatar'
+import { GhostCharacter } from './Characters'
 
 // ------------------------------------------------------------------------------------------
 // The antagonist. She is a separate supernatural entity — never Richa.
@@ -171,58 +171,6 @@ function react(action: AvatarAction, ms: number) {
   setTimeout(() => rt.action === action && (rt.action = 'none'), ms)
 }
 
-// ---------- optional realistic ghost model: drop /public/models/ghost.glb (clips: Idle, Walk, optional Run) ----------
-export const GHOST_GLB = '/models/ghost.glb'
-
-function GhostGLB({ groupRef }: { groupRef: React.MutableRefObject<THREE.Group> }) {
-  const { scene, animations } = useGLTF(GHOST_GLB)
-  const inner = useRef<THREE.Group>(null!)
-  const { actions } = useAnimations(animations, inner)
-  const cur = useRef('')
-  const matsRef = useRef<THREE.Material[]>([])
-  useEffect(() => {
-    const box = new THREE.Box3().setFromObject(scene)
-    const h = box.max.y - box.min.y
-    if (h > 0) scene.scale.setScalar(1.68 / h)
-    const list: THREE.Material[] = []
-    scene.traverse((o: any) => {
-      if (o.isMesh) {
-        o.castShadow = true
-        const ms = Array.isArray(o.material) ? o.material : [o.material]
-        ms.forEach((m: THREE.Material) => {
-          m.transparent = true
-          list.push(m)
-        })
-      }
-    })
-    matsRef.current = list
-  }, [scene])
-  useFrame(() => {
-    const op = rt.ghost.opacity
-    for (const m of matsRef.current) {
-      m.opacity = op
-      m.depthWrite = op > 0.97
-    }
-    const st = rt.ghost.state
-    const want = st === 'chasing' ? 'Run' : st === 'stalking' || st === 'appearing' ? 'Walk' : 'Idle'
-    if (want !== cur.current) {
-      const find = (n: string) => Object.entries(actions).find(([k]) => k.toLowerCase().includes(n.toLowerCase()))?.[1]
-      const next = find(want) ?? find('Walk') ?? find('Idle')
-      find(cur.current)?.fadeOut(0.3)
-      next?.reset().fadeIn(0.3).play()
-      cur.current = want
-    }
-  })
-  // glTF models face +z; the outer group expects the face on -z, so turn it around
-  return (
-    <group ref={groupRef}>
-      <group ref={inner} rotation={[0, Math.PI, 0]}>
-        <primitive object={scene} />
-      </group>
-    </group>
-  )
-}
-
 function inCorr(x: number, z: number) {
   return x > corridor.minX + 0.4 && x < corridor.maxX - 0.4 && z > corridor.minZ + 0.5 && z < corridor.maxZ - 0.5
 }
@@ -230,7 +178,6 @@ function inCorr(x: number, z: number) {
 const tmpFly = new THREE.Vector3()
 
 export function Ghost() {
-  const glb = useGlbAvailable(GHOST_GLB)
   const group = useRef<THREE.Group>(null!)
   const smoke = useRef<THREE.Points>(null!)
   const mats = useMemo(
@@ -268,6 +215,8 @@ export function Ghost() {
   const enc = useRef({ armed: '', done: false, step: 0 })
   const encOpacity = useRef(0)
 
+  const scareT = useRef(0)
+  const opNow = useRef(0)
   const ai = useRef({
     state: 'hidden' as GState,
     t: 0,
@@ -863,10 +812,11 @@ export function Ghost() {
     }
 
     // fade in / out
-    const cur = mats[0].opacity
+    const cur = opNow.current
     const speedF = a.state === 'appearing' ? 8 : a.state === 'disappearing' ? 3 : 3.5
     const op = cur + (targetOpacity - cur) * Math.min(1, dt * speedF)
-    const flick = targetOpacity > 0 && rt.lightsFlicker > 0.5 && Math.random() < 0.08 ? 0.15 : 1
+    opNow.current = op
+    const flick = targetOpacity > 0 && rt.lightsFlicker > 0.5 && Math.random() < 0.08 ? 0.45 : 1
     mats[0].opacity = op * flick
     mats[1].opacity = op * flick
     mats[2].opacity = Math.min(1, op * 1.15) * flick
@@ -876,8 +826,11 @@ export function Ghost() {
     mats[6].opacity = 0
     const solid = op > 0.97
     for (const m of mats) m.depthWrite = solid
-    gh.opacity = op
-    gh.visible = op > 0.02
+    // caught: she is suddenly right in front of your eyes
+    gh.scare = g.scare === 'jump'
+    gh.opacity = gh.scare ? 1 : op * flick
+    gh.visible = gh.opacity > 0.02
+    if (!group.current) return
     group.current.visible = gh.visible
     const flying = a.state === 'flying'
     group.current.position.set(gh.pos.x, flying ? a.flyY : 0, gh.pos.z)
@@ -885,6 +838,14 @@ export function Ghost() {
     group.current.rotation.y = gh.yaw + Math.PI
     // leaning into the flight, hair and dress trailing behind
     group.current.rotation.x += ((flying ? -a.flyTilt : 0) - group.current.rotation.x) * Math.min(1, dt * 5)
+
+    if (gh.scare) {
+      const yaw = Math.atan2(rt.camDir.x, rt.camDir.z)
+      const near = 0.95 - Math.min(0.4, scareT.current * 1.6)
+      scareT.current += dt
+      group.current.position.set(rt.camPos.x + Math.sin(yaw) * near, rt.camPos.y - 1.7, rt.camPos.z + Math.cos(yaw) * near)
+      group.current.rotation.set(0, yaw, 0)
+    } else scareT.current = 0
 
     // smoke where she fades
     smokeMat.opacity = a.state === 'disappearing' ? 0.5 * (1 - a.t / 0.7) : op * 0.18
@@ -925,15 +886,11 @@ export function Ghost() {
 
   return (
     <>
-      {glb ? (
-        <Boundary fallback={<GhostModel groupRef={group} mats={mats} />}>
-          <Suspense fallback={<GhostModel groupRef={group} mats={mats} />}>
-            <GhostGLB groupRef={group} />
-          </Suspense>
-        </Boundary>
-      ) : (
-        <GhostModel groupRef={group} mats={mats} />
-      )}
+      <Boundary fallback={<GhostModel groupRef={group} mats={mats} />}>
+        <Suspense fallback={null}>
+          <GhostCharacter groupRef={group} />
+        </Suspense>
+      </Boundary>
       <points ref={smoke} geometry={smokeGeo} material={smokeMat} />
       <mesh ref={shadowFig} visible={false} rotation={[0, Math.PI / 2, 0]}>
         <planeGeometry args={[0.6, 2.0]} />

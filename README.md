@@ -48,54 +48,38 @@ src/game/Mansion.tsx    ← corridor, lighting, windows, lightning, chandeliers,
 src/game/Rooms.tsx      ← the eight rooms and their interactive props
 src/game/Doors.tsx      ← hinged doors
 src/game/Player.tsx     ← movement, collision, camera, click-to-move, interactions, flashlight
-src/game/Avatar.tsx     ← Richa's character (procedural) + automatic GLB loader
-src/game/Ghost.tsx      ← ghost model, AI states, paranormal-event director, chase
+src/game/Garden.tsx     ← the grounds outside: trees, graves, gate, rain, moon
+src/game/Decor.tsx      ← windows, candles, carved doors, plaques, mirror, ground mist
+src/game/Props.tsx      ← scanned furniture; pbr.ts: scanned surfaces; lights.tsx: shared light pool
+src/game/Characters.tsx ← the three people: visitor, Richa, ghost (poses, hair and cloth, faces)
+src/game/rig.ts         ← skeleton and limb solver; motion.ts plays the captured movement
+src/game/Avatar.tsx     ← simple stand-in figure, used only if a character file fails to load
+src/game/Ghost.tsx      ← ghost AI states, paranormal-event director, chase
 src/game/audio.ts       ← all sound, synthesised live with the Web Audio API
 src/game/textures.ts    ← procedurally painted textures
 src/ui/                 ← intro, HUD, panels, menus, settings, Professional Mode, ending
 public/resume/          ← the resume PDF used by View / Download / Print
 public/avatar/          ← Richa's headshot (Professional Mode)
-public/models/          ← drop richa.glb here (see below)
-public/audio/, public/textures/ ← optional recorded sounds / PBR textures
+public/models/          ← characters, furniture, movement data
+public/textures/        ← scanned surfaces, portraits, the mansion still
+ASSETS.md               ← where every outside asset came from, and its licence
 ```
 
-## What is real and what is a placeholder
+## Characters
 
-| Feature | Status |
-|---|---|
-| 3D mansion, collisions, hinged doors, 8 rooms, flashlight, ghost AI, chases, events, map, HUD, settings, Professional Mode, resume download/print, mobile controls, saved progress | Working |
-| Intro avatar | Richa's **real photo** (charcoal suit), background removed, placed in front of the haunted mansion |
-| Playable 3D character | **Procedural placeholder**, not a realistic model and not a scan of her face. Styled like the survival-horror reference: white sleeveless tank crop top, dark cargo trousers, leather belt and crossbody strap with buckles, small backpack, brown boots, dark hair pulled back into a long ponytail with loose strands, flashlight. Animated: walk, run, idle breathing, ponytail sway, blinking, flashlight arm, door opening, looking over the shoulder, fear/surprise, panicked running with glances back, looking around when she hears footsteps or whispers. |
-| Ghost | **Procedural placeholder**, solid (not see-through): pale grey skin, long straight messy black hair over the face, dark hollow eyes, long dirty white gown with sleeves, folds and blood flecks, bony hands. Holds still, then moves suddenly; stiff lurching gait. Behaviours: watches from the end of the corridor, stands in doorways, slowly emerges out of dark rooms, stalks in bursts and vanishes when you turn around, appears right behind you, chases briefly, appears in the mirror, vanishes into smoke. |
-| Door encounter | Working: once per visit, a sound comes from behind an unexplored room's door; when you open it she is standing inside, the lights die, she vanishes, Richa looks around, she appears behind her, Richa runs and she follows briefly. Never blocks content; skipped on Low horror. |
-| Sound | Synthesised at runtime (heartbeat, wind, footsteps, creaks, thunder, whispers, buzzing, breathing). No audio files, no licences needed |
-| Textures | Painted procedurally at load time |
-| Contact form | No backend: opens the visitor's mail app with the message filled in |
-
-## Replacing the placeholders with realistic 3D characters
-
-The game loads realistic, rigged GLB/glTF models automatically when these files exist, and falls back to the placeholders if a file is missing or fails to load.
-
-| File | Character | Animation clips (name must *contain* the word) |
+| File | Who | Notes |
 |---|---|---|
-| `public/models/richa.glb` | Richa (playable) | Required: `Idle`, `Walk`, `Run`. Optional: `OpenDoor`, `Fear`, `LookBack`, `LookAround`, `StandUp`, `PickUp` |
-| `public/models/ghost.glb` | The ghost | Required: `Idle`, `Walk`. Optional: `Run` (used for chases) |
+| `public/models/player.glb` | The visitor | Dark coat, jeans, boots, ponytail, torch |
+| `public/models/richa_base.glb` | Richa | An original character, not a scan of her face |
+| `public/models/ghost.glb` | The ghost | An original character; never Richa |
 
-### Richa (her face + the tank-top survival outfit)
+All three share one 52-bone skeleton (Mixamo names) and have `blink`, `scream` and `fear` face shapes. Walking, running and the ghost's lurching, sprinting and crawling are motion capture; reaching, kneeling, holding the torch, looking around, the chains and the jump scare are solved live so hands and feet land where they should. A character file can be replaced with any GLB that keeps those bone names.
 
-1. **Face from her photo:** create an avatar from her front-facing photo in **Avaturn** (avaturn.me, photo → realistic avatar, GLB export) or **Character Creator 4 + Headshot** (higher quality, paid). MetaHuman (Unreal) looks best but needs Blender/MetaHuman export work to reach glTF.
-2. **Outfit:** in the creator, choose a fitted white sleeveless tank top, dark cargo trousers, boots; hair tied back. Add a leather strap/belt in Blender if the creator has none.
-3. **Animations:** upload the model to **Mixamo** (mixamo.com), download *Breathing Idle*, *Walking*, *Running*, *Opening Door*, *Terrified*, *Looking Behind*, *Looking Around*, *Standing Up* (FBX, "Without Skin" for all but one). In **Blender**: import them, rename each action to the names in the table, then *File → Export → glTF 2.0 (.glb)* with "Animations" on.
-4. Save as `public/models/richa.glb`. The model is scaled to 1.62 m and the flashlight attaches to the bone named like `RightHand`.
+If a character file fails to load, a simple stand-in figure appears so the game still works.
 
-### The ghost (pale woman in a dirty white gown)
+## Contact form
 
-1. Use a model you have the rights to: make one in Character Creator / Daz / Blender, or buy/download one whose licence allows use on a website (check the licence on Sketchfab, CGTrader, etc.).
-2. Look: pale grey skin, long straight black hair over the face, dark eyes, long dirty white gown with stains. Cloth/hair physics should be baked into the animation clips (glTF cannot run live cloth simulation).
-3. Animations from Mixamo work here too: *Zombie Idle* / *Standing* → `Idle`, a slow *Zombie Walk* → `Walk`, *Zombie Run* → `Run`.
-4. Save as `public/models/ghost.glb`. It is scaled to 1.68 m. Her materials are faded in and out by the game, so keep them as standard PBR materials.
-
-Keep each file under ~10–15 MB (compress textures to 1–2k, or run `npx gltf-transform optimize in.glb out.glb`) so the site still loads quickly.
+There is no server: the form opens the visitor's mail app with the message filled in.
 
 ## Replacing the intro portrait
 
@@ -107,4 +91,4 @@ The phone number is not shown anywhere on the site. Note that the resume PDF its
 
 ## Browser support
 
-Chrome, Edge, Firefox and Safari (macOS and iOS) with WebGL. Without WebGL the start screen says so and offers Professional Mode. Graphics Low/Medium/High changes resolution, shadows, post-processing, lights and particle counts. The renderer also lowers resolution automatically if the frame rate drops.
+Chrome, Edge, Firefox and Safari (macOS and iOS) with WebGL. Without WebGL the start screen says so and offers Professional Mode. Graphics Low/Medium/High changes resolution, shadows, post-processing, lights and particle counts. The game also lowers its resolution automatically if the frame rate drops, and raises it again when it can.
