@@ -137,8 +137,10 @@ function route(x: number, z: number, then?: Target): WP[] {
   return wps
 }
 let queue: WP[] = []
+let detours = 0
 export function travelTo(x: number, z: number, then?: Target) {
   queue = route(x, z, then)
+  detours = 0
 }
 export function walkPath(pts: { x: number; z: number }[]) {
   queue = pts.map((p) => ({ ...p }))
@@ -464,8 +466,24 @@ export function Player() {
       p.x = cx
       p.z = cz
       if (queue.length && moved < rt.speed * dt * 0.2) {
-        // stuck against something during click-to-move: give up
-        queue = []
+        // something is in the way: step around it on the freer side, and only give up after a few tries
+        const wp = queue[0], boxes = activeBoxes()
+        let best = 0, side: WP | null = null
+        if (detours++ < 6)
+          for (const s of [1, -1])
+            for (const far of [0.7, 1.2]) {
+              const sx = p.x - dirZ * s * far, sz = p.z + dirX * s * far
+              const [fx, fz] = resolve(sx, sz, RADIUS, boxes)
+              if (Math.hypot(fx - sx, fz - sz) > 0.05 || rayDist(p.x, p.z, -dirZ * s, dirX * s, far, boxes, 0.2) < far) continue
+              const d = Math.hypot(wp.x - sx, wp.z - sz) || 1
+              const open = rayDist(sx, sz, (wp.x - sx) / d, (wp.z - sz) / d, d, boxes, 0.2) - (d - Math.hypot(wp.x - p.x, wp.z - p.z)) * 0.5
+              if (open > best) {
+                best = open
+                side = { x: sx, z: sz }
+              }
+            }
+        if (side) queue.unshift(side)
+        else queue = []
       }
       const want = Math.atan2(-dirX, -dirZ)
       let diff = want - rt.playerYaw
